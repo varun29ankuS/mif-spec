@@ -1,6 +1,6 @@
 [package]
 name = "mif-spec"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 description = "Memory Interchange Format (MIF v2.0) — vendor-neutral memory portability types, validation, and deduplication for AI agents"
 license = "Apache-2.0"

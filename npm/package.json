@@ -1,6 +1,6 @@
 {
   "name": "@varunshodh/mif-tools",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "MIF (Memory Interchange Format) — vendor-neutral memory portability for AI agents",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
