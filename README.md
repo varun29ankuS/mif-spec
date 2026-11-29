@@ -46,6 +46,9 @@ pip install mif-tools[mcp]         # with MCP server
 
 # Node.js / TypeScript
 npm install @varunshodh/mif-tools
+
+# Rust (crate in ./rust)
+cargo test --manifest-path rust/Cargo.toml
 ```
 
 ## Convert Between Formats

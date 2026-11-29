@@ -1,0 +1,18 @@
+[package]
+name = "mif-spec"
+version = "0.2.2"
+edition = "2021"
+description = "Memory Interchange Format (MIF v2.0) — vendor-neutral memory portability types, validation, and deduplication for AI agents"
+license = "Apache-2.0"
+repository = "https://github.com/varun29ankuS/mif-spec"
+homepage = "https://varun29ankus.github.io/mif-spec/"
+readme = "README.md"
+keywords = ["ai", "memory", "interchange", "mcp", "agents"]
+categories = ["encoding", "data-structures"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }

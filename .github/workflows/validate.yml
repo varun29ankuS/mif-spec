@@ -161,3 +161,15 @@ jobs:
       - name: Run tests
         working-directory: npm
         run: npm test
+
+  rust:
+    name: Rust Crate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run cargo test (unit + conformance suite)
+        working-directory: rust
+        run: cargo test
