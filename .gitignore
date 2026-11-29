@@ -13,3 +13,8 @@ npm/package-lock.json
 # IDE
 .vscode/
 .idea/
+.claude/
+
+# Auth tokens & local secrets
+.mcpregistry_*
+*.token

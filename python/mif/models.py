@@ -13,19 +13,25 @@ class EntityReference:
     name: str
     entity_type: str = "unknown"
     confidence: float = 1.0
+    _extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d: dict[str, Any] = {"name": self.name}
         d["entity_type"] = self.entity_type
         d["confidence"] = self.confidence
+        for k, v in self._extra.items():
+            if k not in d:
+                d[k] = v
         return d
 
     @classmethod
     def from_dict(cls, data: dict) -> EntityReference:
+        known = {"name", "entity_type", "confidence"}
         return cls(
             name=data["name"],
             entity_type=data.get("entity_type", "unknown"),
             confidence=data.get("confidence", 1.0),
+            _extra={k: v for k, v in data.items() if k not in known},
         )
 
 
@@ -35,22 +41,29 @@ class Embedding:
     dimensions: int
     vector: list[float]
     normalized: bool = True
+    _extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {
+        d: dict[str, Any] = {
             "model": self.model,
             "dimensions": self.dimensions,
             "vector": self.vector,
             "normalized": self.normalized,
         }
+        for k, v in self._extra.items():
+            if k not in d:
+                d[k] = v
+        return d
 
     @classmethod
     def from_dict(cls, data: dict) -> Embedding:
+        known = {"model", "dimensions", "vector", "normalized"}
         return cls(
             model=data["model"],
             dimensions=data["dimensions"],
             vector=data["vector"],
             normalized=data.get("normalized", True),
+            _extra={k: v for k, v in data.items() if k not in known},
         )
 
 
@@ -59,6 +72,8 @@ class Source:
     source_type: str = ""
     session_id: str | None = None
     agent_name: str | None = None
+    trust_level: str | None = None
+    _extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d: dict[str, Any] = {}
@@ -68,14 +83,22 @@ class Source:
             d["session_id"] = self.session_id
         if self.agent_name:
             d["agent_name"] = self.agent_name
+        if self.trust_level:
+            d["trust_level"] = self.trust_level
+        for k, v in self._extra.items():
+            if k not in d:
+                d[k] = v
         return d
 
     @classmethod
     def from_dict(cls, data: dict) -> Source:
+        known = {"source_type", "session_id", "agent_name", "agent", "trust_level"}
         return cls(
             source_type=data.get("source_type", ""),
             session_id=data.get("session_id"),
             agent_name=data.get("agent_name") or data.get("agent"),
+            trust_level=data.get("trust_level"),
+            _extra={k: v for k, v in data.items() if k not in known},
         )
 
 
@@ -94,7 +117,11 @@ class Memory:
     parent_id: str | None = None
     related_memory_ids: list[str] = field(default_factory=list)
     agent_id: str | None = None
+    user_id: str | None = None
+    namespace: str | None = None
     external_id: str | None = None
+    valid_from: str | None = None
+    valid_until: str | None = None
     version: int = 1
     _extra: dict[str, Any] = field(default_factory=dict)
 
@@ -124,8 +151,16 @@ class Memory:
             d["related_memory_ids"] = self.related_memory_ids
         if self.agent_id is not None:
             d["agent_id"] = self.agent_id
+        if self.user_id is not None:
+            d["user_id"] = self.user_id
+        if self.namespace is not None:
+            d["namespace"] = self.namespace
         if self.external_id is not None:
             d["external_id"] = self.external_id
+        if self.valid_from is not None:
+            d["valid_from"] = self.valid_from
+        if self.valid_until is not None:
+            d["valid_until"] = self.valid_until
         if self.version != 1:
             d["version"] = self.version
         # Preserve any unknown fields from the source
@@ -139,7 +174,8 @@ class Memory:
         known = {
             "id", "content", "created_at", "memory_type", "updated_at",
             "tags", "entities", "metadata", "embeddings", "source",
-            "parent_id", "related_memory_ids", "agent_id", "external_id", "version",
+            "parent_id", "related_memory_ids", "agent_id", "user_id",
+            "namespace", "external_id", "valid_from", "valid_until", "version",
         }
         extra = {k: v for k, v in data.items() if k not in known}
         return cls(
@@ -156,7 +192,11 @@ class Memory:
             parent_id=data.get("parent_id"),
             related_memory_ids=data.get("related_memory_ids", []),
             agent_id=data.get("agent_id"),
+            user_id=data.get("user_id"),
+            namespace=data.get("namespace"),
             external_id=data.get("external_id"),
+            valid_from=data.get("valid_from"),
+            valid_until=data.get("valid_until"),
             version=data.get("version", 1),
             _extra=extra,
         )
@@ -215,6 +255,7 @@ class GraphRelationship:
     confidence: float | None = None
     created_at: str | None = None
     invalidated_at: str | None = None
+    source_memory_ids: list[str] = field(default_factory=list)
     _extra: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -232,6 +273,8 @@ class GraphRelationship:
             d["created_at"] = self.created_at
         if self.invalidated_at is not None:
             d["invalidated_at"] = self.invalidated_at
+        if self.source_memory_ids:
+            d["source_memory_ids"] = self.source_memory_ids
         for k, v in self._extra.items():
             if k not in d:
                 d[k] = v
@@ -242,6 +285,7 @@ class GraphRelationship:
         known = {
             "id", "source_entity_id", "target_entity_id", "relation_type",
             "context", "confidence", "created_at", "invalidated_at",
+            "source_memory_ids",
         }
         return cls(
             id=data["id"],
@@ -252,6 +296,7 @@ class GraphRelationship:
             confidence=data.get("confidence"),
             created_at=data.get("created_at"),
             invalidated_at=data.get("invalidated_at"),
+            source_memory_ids=data.get("source_memory_ids", []),
             _extra={k: v for k, v in data.items() if k not in known},
         )
 

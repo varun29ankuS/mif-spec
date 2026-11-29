@@ -1,0 +1,35 @@
+{
+  "mif_version": "2.0",
+  "memories": [
+    {
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "content": "Alice works at Acme Corp as a principal engineer",
+      "memory_type": "learning",
+      "created_at": "2026-06-01T10:00:00Z",
+      "namespace": "engineering-kb",
+      "source": {
+        "source_type": "user_input",
+        "agent_name": "claude-code",
+        "trust_level": "high"
+      }
+    }
+  ],
+  "knowledge_graph": {
+    "entities": [
+      { "id": "node-1", "name": "Alice", "types": ["person"] },
+      { "id": "node-2", "name": "Acme Corp", "types": ["organization"] }
+    ],
+    "relationships": [
+      {
+        "id": "edge-1",
+        "source_entity_id": "node-1",
+        "target_entity_id": "node-2",
+        "relation_type": "WORKS_FOR",
+        "confidence": 0.95,
+        "created_at": "2026-06-01T10:00:00Z",
+        "invalidated_at": null,
+        "source_memory_ids": ["dddddddd-dddd-4ddd-8ddd-dddddddddddd"]
+      }
+    ]
+  }
+}

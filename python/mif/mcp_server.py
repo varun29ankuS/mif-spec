@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import json
 
-from mif.registry import AdapterRegistry, load, dump, validate, validate_deep
+from mif.registry import (
+    AdapterRegistry,
+    load,
+    dump,
+    convert,
+    validate,
+    validate_deep,
+    deduplicate,
+)
 
 _registry = AdapterRegistry()
 
@@ -15,8 +23,42 @@ def create_server():
 
     mcp = FastMCP(
         "MIF Tools",
-        description="Memory Interchange Format — convert, validate, and inspect AI agent memories",
+        instructions="Memory Interchange Format — convert, validate, deduplicate, and inspect AI agent memories",
     )
+
+    @mcp.tool()
+    def convert_memories(
+        data: str,
+        from_format: str | None = None,
+        to_format: str = "mif",
+    ) -> str:
+        """Convert memories between any two supported formats in a single step.
+
+        Args:
+            data: Input data string (JSON, markdown, etc.)
+            from_format: Source format ID (auto-detected if omitted).
+            to_format: Target format ID (default: mif).
+        """
+        return convert(data, from_format=from_format, to_format=to_format)
+
+    @mcp.tool()
+    def deduplicate_memories(
+        data: str,
+        from_format: str | None = None,
+    ) -> str:
+        """Deduplicate memories by SHA-256 content hash and return MIF v2 JSON + stats.
+
+        Args:
+            data: Input data string (MIF JSON or any supported format)
+            from_format: Source format ID (auto-detected if omitted)
+        """
+        doc = load(data, format=from_format)
+        deduped, removed = deduplicate(doc)
+        return json.dumps({
+            "memories_kept": len(deduped.memories),
+            "duplicates_removed": removed,
+            "document": deduped.to_dict(),
+        }, indent=2, ensure_ascii=False)
 
     @mcp.tool()
     def export_memories(
@@ -28,24 +70,24 @@ def create_server():
         Args:
             data: Input data string (JSON, markdown, etc.)
             from_format: Source format ID (auto-detected if omitted).
-                         Options: shodh, mem0, crewai, langchain, generic, markdown
+                         Options: mif (alias: shodh), mem0, crewai, langchain, generic, markdown
         """
         doc = load(data, format=from_format)
-        return dump(doc, format="shodh")
+        return dump(doc, format="mif")
 
     @mcp.tool()
     def import_memories(
         data: str,
-        to_format: str = "shodh",
+        to_format: str = "mif",
     ) -> str:
         """Convert MIF v2 JSON to a target format.
 
         Args:
             data: MIF v2 JSON string
             to_format: Target format ID.
-                       Options: shodh, mem0, crewai, langchain, generic, markdown
+                       Options: mif (alias: shodh), mem0, crewai, langchain, generic, markdown
         """
-        doc = load(data, format="shodh")
+        doc = load(data, format="mif")
         return dump(doc, format=to_format)
 
     @mcp.tool()

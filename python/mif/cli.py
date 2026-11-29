@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from mif.registry import AdapterRegistry, load, dump, validate, validate_deep
+from mif.registry import AdapterRegistry, load, dump, validate, validate_deep, deduplicate
 
 
 def main():
@@ -18,12 +18,14 @@ def main():
     convert_p = subparsers.add_parser("convert", help="Convert between memory formats")
     convert_p.add_argument("input", help="Input file path")
     convert_p.add_argument("-f", "--from", dest="from_format", help="Source format (auto-detected if omitted)")
-    convert_p.add_argument("-t", "--to", dest="to_format", default="shodh", help="Target format (default: shodh/MIF v2)")
+    convert_p.add_argument("-t", "--to", dest="to_format", default="mif", help="Target format (default: mif)")
     convert_p.add_argument("-o", "--output", help="Output file (stdout if omitted)")
+    convert_p.add_argument("--dedupe", action="store_true", help="Deduplicate memories by SHA-256 content hash")
 
     # validate
     validate_p = subparsers.add_parser("validate", help="Validate MIF JSON against schema")
     validate_p.add_argument("files", nargs="+", help="MIF JSON files to validate")
+    validate_p.add_argument("--strict", action="store_true", help="Fail on semantic warnings (validate_deep)")
 
     # inspect
     inspect_p = subparsers.add_parser("inspect", help="Show summary of a memory file")
@@ -56,11 +58,15 @@ def main():
 def cmd_convert(args):
     data = Path(args.input).read_text(encoding="utf-8")
     doc = load(data, format=args.from_format)
+    removed = 0
+    if getattr(args, "dedupe", False):
+        doc, removed = deduplicate(doc)
     output = dump(doc, format=args.to_format)
 
     if args.output:
         Path(args.output).write_text(output, encoding="utf-8")
-        print(f"Converted {len(doc.memories)} memories → {args.output} ({args.to_format})")
+        extra = f", {removed} duplicates removed" if removed else ""
+        print(f"Converted {len(doc.memories)} memories → {args.output} ({args.to_format}{extra})")
     else:
         print(output)
 
@@ -68,9 +74,14 @@ def cmd_convert(args):
 def cmd_validate(args):
     passed = 0
     total = len(args.files)
+    strict = getattr(args, "strict", False)
 
     for filepath in args.files:
-        data = Path(filepath).read_text(encoding="utf-8")
+        try:
+            data = Path(filepath).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"FAIL {filepath}: {exc}")
+            continue
         is_valid, errors = validate(data)
 
         if is_valid:
@@ -86,12 +97,14 @@ def cmd_validate(args):
                 print(f"     {len(doc.memories)} memories, graph={'yes' if has_graph else 'no'}, extensions={'yes' if has_ext else 'no'}")
                 passed += 1
             else:
-                print(f"WARN {filepath}: schema OK, {len(deep_warnings)} semantic warning(s)")
+                prefix = "FAIL" if strict else "WARN"
+                print(f"{prefix} {filepath}: schema OK, {len(deep_warnings)} semantic warning(s)")
                 for w in deep_warnings[:5]:
                     print(f"     {w}")
                 if len(deep_warnings) > 5:
                     print(f"     ... and {len(deep_warnings) - 5} more")
-                passed += 1  # schema passed, semantic warnings are non-fatal
+                if not strict:
+                    passed += 1  # schema passed, semantic warnings are non-fatal unless --strict
         else:
             print(f"FAIL {filepath}: {len(errors)} error(s)")
             for err in errors[:5]:

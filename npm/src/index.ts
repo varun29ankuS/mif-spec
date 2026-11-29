@@ -15,10 +15,17 @@ export { createMemory, createDocument } from "./models";
 
 export type { MifAdapter } from "./adapters";
 export {
+  MifJsonAdapter,
   ShodhAdapter,
   Mem0Adapter,
   CrewAIAdapter,
   LangChainAdapter,
+  CogneeAdapter,
+  ZepAdapter,
+  LettaAdapter,
+  SupermemoryAdapter,
+  HindsightAdapter,
+  PamAdapter,
   GenericJsonAdapter,
   MarkdownAdapter,
 } from "./adapters";
@@ -28,14 +35,25 @@ export { validate, validateDeep } from "./validate";
 import { createHash } from "crypto";
 import {
   MifAdapter,
+  MifJsonAdapter,
   ShodhAdapter,
   Mem0Adapter,
   CrewAIAdapter,
   LangChainAdapter,
+  CogneeAdapter,
+  ZepAdapter,
+  LettaAdapter,
+  SupermemoryAdapter,
+  HindsightAdapter,
+  PamAdapter,
   GenericJsonAdapter,
   MarkdownAdapter,
 } from "./adapters";
 import { MifDocument } from "./models";
+
+const FORMAT_ALIASES: Record<string, string> = {
+  shodh: "mif",
+};
 
 // ---------------------------------------------------------------------------
 // AdapterRegistry — matches Python's AdapterRegistry class
@@ -45,20 +63,28 @@ import { MifDocument } from "./models";
  * Registry of format adapters with auto-detection.
  *
  * Detection order (most specific first):
- * 1. Shodh (MIF v2/v1) — has mif_version or shodh-memory marker
+ * 1. MIF v2/v1 JSON (formatId: "mif", alias: "shodh")
  * 2. mem0 — JSON array with "memory" field
- * 3. Generic JSON — JSON array with "content" field
- * 4. Markdown — starts with "---"
+ * 3. CrewAI — JSON array with "task_description" field
+ * 4. LangChain — JSON array with "namespace" + "value" fields
+ * 5. Generic JSON — JSON array with "content" field
+ * 6. Markdown — starts with "---"
  */
 export class AdapterRegistry {
   adapters: MifAdapter[];
 
   constructor() {
     this.adapters = [
-      new ShodhAdapter(),
+      new MifJsonAdapter(),
       new Mem0Adapter(),
       new CrewAIAdapter(),
       new LangChainAdapter(),
+      new CogneeAdapter(),
+      new ZepAdapter(),
+      new LettaAdapter(),
+      new SupermemoryAdapter(),
+      new HindsightAdapter(),
+      new PamAdapter(),
       new GenericJsonAdapter(),
       new MarkdownAdapter(),
     ];
@@ -72,10 +98,11 @@ export class AdapterRegistry {
     return null;
   }
 
-  /** Get adapter by format ID. */
+  /** Get adapter by format ID (resolves backward-compatible aliases). */
   get(formatId: string): MifAdapter | null {
+    const resolved = FORMAT_ALIASES[formatId] || formatId;
     for (const adapter of this.adapters) {
-      if (adapter.formatId() === formatId) return adapter;
+      if (adapter.formatId() === resolved) return adapter;
     }
     return null;
   }
@@ -123,7 +150,7 @@ export function load(data: string, format?: string): MifDocument {
 }
 
 /** Serialize a MifDocument to a string in the given format. */
-export function dump(doc: MifDocument, format: string = "shodh"): string {
+export function dump(doc: MifDocument, format: string = "mif"): string {
   const adapter = _registry.get(format);
   if (!adapter) {
     const available = _registry.adapters.map(a => a.formatId()).join(", ");
@@ -138,7 +165,7 @@ export function convert(
   options: { fromFormat?: string; toFormat?: string } = {}
 ): string {
   const doc = load(data, options.fromFormat);
-  return dump(doc, options.toFormat || "shodh");
+  return dump(doc, options.toFormat || "mif");
 }
 
 /** List available formats. */

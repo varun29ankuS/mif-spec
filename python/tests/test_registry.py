@@ -26,25 +26,37 @@ class TestAdapterRegistry:
         registry = AdapterRegistry()
         formats = registry.list_formats()
         ids = [f["format_id"] for f in formats]
-        assert "shodh" in ids
+        assert "mif" in ids
         assert "mem0" in ids
+        assert "crewai" in ids
+        assert "langchain" in ids
         assert "generic" in ids
         assert "markdown" in ids
 
     def test_get_known_format(self):
         registry = AdapterRegistry()
-        assert registry.get("shodh") is not None
+        assert registry.get("mif") is not None
+        assert registry.get("shodh") is not None  # backward-compatible alias
         assert registry.get("mem0") is not None
 
     def test_get_unknown_format(self):
         registry = AdapterRegistry()
         assert registry.get("nonexistent") is None
 
+    def test_register_and_unregister(self):
+        from mif.adapters import ShodhAdapter
+        registry = AdapterRegistry()
+        custom = ShodhAdapter()
+        registry.register(custom)
+        assert registry.adapters[0] is custom
+        assert registry.unregister("shodh") is True
+        assert registry.unregister("nonexistent") is False
+
     def test_auto_detect_shodh(self, shodh_v2_json):
         registry = AdapterRegistry()
         adapter = registry.auto_detect(shodh_v2_json)
         assert adapter is not None
-        assert adapter.format_id() == "shodh"
+        assert adapter.format_id() == "mif"
 
     def test_auto_detect_mem0(self, mem0_json):
         registry = AdapterRegistry()

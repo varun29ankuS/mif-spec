@@ -78,14 +78,14 @@ function validateValue(value: unknown, schemaDef: any, pathStr: string, errors: 
 
   // Handle oneOf
   if (schemaDef.oneOf) {
-    let matched = false;
+    let matchCount = 0;
     for (const option of schemaDef.oneOf) {
       const tempErrors: string[] = [];
       validateValue(value, option, pathStr, tempErrors, defs);
-      if (tempErrors.length === 0) { matched = true; break; }
+      if (tempErrors.length === 0) matchCount++;
     }
-    if (!matched) {
-      errors.push(`[${pathStr}] value does not match any of the allowed types.`);
+    if (matchCount !== 1) {
+      errors.push(`[${pathStr}] value must match exactly one of the allowed types (matched ${matchCount}).`);
     }
     return;
   }

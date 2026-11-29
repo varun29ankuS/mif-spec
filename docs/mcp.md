@@ -33,6 +33,27 @@ server.run()
 
 ## Available Tools
 
+### `convert_memories`
+
+Convert memories between any two supported formats in a single step.
+
+**Parameters:**
+- `data` (string, required) — Input data string
+- `from_format` (string, optional) — Source format ID (auto-detected if omitted)
+- `to_format` (string, optional) — Target format ID. Default: `mif`
+
+**Returns:** Converted string in the target format.
+
+### `deduplicate_memories`
+
+Deduplicate memories by SHA-256 content hash per MIF spec Section 6.
+
+**Parameters:**
+- `data` (string, required) — Input data string (MIF JSON or any supported format)
+- `from_format` (string, optional) — Source format ID (auto-detected if omitted)
+
+**Returns:** JSON object with `memories_kept`, `duplicates_removed`, and `document`.
+
 ### `export_memories`
 
 Convert memories from any supported format to MIF v2 JSON.
@@ -49,7 +70,7 @@ Convert MIF v2 JSON to a target format.
 
 **Parameters:**
 - `data` (string, required) — MIF v2 JSON string
-- `to_format` (string, optional) — Target format ID. Default: `shodh`
+- `to_format` (string, optional) — Target format ID. Default: `mif` (alias: `shodh`)
 
 **Returns:** Converted string in the target format.
 
@@ -84,10 +105,16 @@ List all available memory format adapters.
 
 ```json
 [
-  { "name": "Shodh Memory (MIF v2/v1)", "format_id": "shodh" },
+  { "name": "MIF v2 JSON", "format_id": "mif" },
   { "name": "mem0", "format_id": "mem0" },
   { "name": "CrewAI", "format_id": "crewai" },
   { "name": "LangChain", "format_id": "langchain" },
+  { "name": "Cognee (COGX)", "format_id": "cognee" },
+  { "name": "Zep / Graphiti", "format_id": "zep" },
+  { "name": "Letta (MemGPT)", "format_id": "letta" },
+  { "name": "Supermemory", "format_id": "supermemory" },
+  { "name": "Hindsight", "format_id": "hindsight" },
+  { "name": "PAM (Portable AI Memory)", "format_id": "pam" },
   { "name": "Generic JSON", "format_id": "generic" },
   { "name": "Markdown (YAML frontmatter)", "format_id": "markdown" }
 ]

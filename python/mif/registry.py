@@ -12,32 +12,51 @@ from typing import Any
 
 from mif.adapters import (
     MifAdapter,
+    MifJsonAdapter,
     ShodhAdapter,
     Mem0Adapter,
     CrewAIAdapter,
     LangChainAdapter,
+    CogneeAdapter,
+    ZepAdapter,
+    LettaAdapter,
+    SupermemoryAdapter,
+    HindsightAdapter,
+    PamAdapter,
     GenericJsonAdapter,
     MarkdownAdapter,
 )
 from mif.models import MifDocument
+
+_FORMAT_ALIASES: dict[str, str] = {
+    "shodh": "mif",
+}
 
 
 class AdapterRegistry:
     """Registry of format adapters with auto-detection.
 
     Detection order (most specific first):
-    1. Shodh (MIF v2/v1) — has mif_version or shodh-memory marker
+    1. MIF v2/v1 JSON (format_id: "mif", alias: "shodh")
     2. mem0 — JSON array with "memory" field
-    3. Generic JSON — JSON array with "content" field
-    4. Markdown — starts with "---"
+    3. CrewAI — JSON array with "task_description" field
+    4. LangChain — JSON array with "namespace" + "value" fields
+    5. Generic JSON — JSON array with "content" field
+    6. Markdown — starts with "---"
     """
 
     def __init__(self) -> None:
         self.adapters: list[MifAdapter] = [
-            ShodhAdapter(),
+            MifJsonAdapter(),
             Mem0Adapter(),
             CrewAIAdapter(),
             LangChainAdapter(),
+            CogneeAdapter(),
+            ZepAdapter(),
+            LettaAdapter(),
+            SupermemoryAdapter(),
+            HindsightAdapter(),
+            PamAdapter(),
             GenericJsonAdapter(),
             MarkdownAdapter(),
         ]
@@ -50,11 +69,24 @@ class AdapterRegistry:
         return None
 
     def get(self, format_id: str) -> MifAdapter | None:
-        """Get adapter by format ID."""
+        """Get adapter by format ID (resolves backward-compatible aliases)."""
+        resolved = _FORMAT_ALIASES.get(format_id, format_id)
         for adapter in self.adapters:
-            if adapter.format_id() == format_id:
+            if adapter.format_id() == resolved:
                 return adapter
         return None
+
+    def register(self, adapter: MifAdapter) -> None:
+        """Register a custom adapter. Prepends to give it higher detection priority."""
+        self.adapters.insert(0, adapter)
+
+    def unregister(self, format_id: str) -> bool:
+        """Unregister an adapter by format ID. Returns True if removed."""
+        for i, adapter in enumerate(self.adapters):
+            if adapter.format_id() == format_id:
+                self.adapters.pop(i)
+                return True
+        return False
 
     def list_formats(self) -> list[dict[str, str]]:
         """List all available adapters."""
@@ -63,6 +95,11 @@ class AdapterRegistry:
 
 # Module-level registry
 _registry = AdapterRegistry()
+
+
+def list_formats() -> list[dict[str, str]]:
+    """List all available format adapters."""
+    return _registry.list_formats()
 
 
 def load(data: str, *, format: str | None = None) -> MifDocument:
@@ -96,12 +133,12 @@ def load(data: str, *, format: str | None = None) -> MifDocument:
     return adapter.to_mif(data)
 
 
-def dump(doc: MifDocument, *, format: str = "shodh") -> str:
+def dump(doc: MifDocument, *, format: str = "mif") -> str:
     """Serialize a MifDocument to a string.
 
     Args:
         doc: The MIF document to serialize.
-        format: Output format ID (default: "shodh" for MIF v2 JSON).
+        format: Output format ID (default: "mif" for MIF v2 JSON; "shodh" accepted as alias).
 
     Returns:
         Serialized string in the requested format.
@@ -113,7 +150,7 @@ def dump(doc: MifDocument, *, format: str = "shodh") -> str:
     return adapter.from_mif(doc)
 
 
-def convert(data: str, *, from_format: str | None = None, to_format: str = "shodh") -> str:
+def convert(data: str, *, from_format: str | None = None, to_format: str = "mif") -> str:
     """Convert between formats in one call.
 
     Args:
@@ -157,7 +194,20 @@ def validate(data: str) -> tuple[bool, list[str]]:
     with open(schema_path) as f:
         schema = json.load(f)
 
-    validator = jsonschema.Draft202012Validator(schema)
+    format_checker = jsonschema.FormatChecker()
+
+    @format_checker.checks("uuid")
+    def _check_uuid(val: Any) -> bool:
+        return not isinstance(val, str) or _is_valid_uuid(val)
+
+    @format_checker.checks("date-time")
+    def _check_datetime(val: Any) -> bool:
+        return not isinstance(val, str) or _parse_iso8601(val) is not None
+
+    validator = jsonschema.Draft202012Validator(
+        schema,
+        format_checker=format_checker,
+    )
     errors = list(validator.iter_errors(document))
 
     if not errors:

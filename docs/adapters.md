@@ -10,7 +10,7 @@ MIF tools include adapters for converting between popular AI memory formats and 
 
 ---
 
-## Shodh / MIF Native (`shodh`)
+## MIF Native (`mif`, alias: `shodh`)
 
 The native MIF v2 format. Also handles backward-compatible import of MIF v1 documents.
 
@@ -53,7 +53,7 @@ Converts [mem0](https://mem0.ai) JSON array exports.
 | `id` | `external_id` + `id` (preserved if valid UUID) |
 | `metadata.category` | `memory_type` (via mapping table) |
 | `metadata.tags` | `tags` (comma-separated string or array) |
-| `user_id` | `export_meta.user_id` |
+| `user_id` | `user_id` (per-memory) + `export_meta.user_id` |
 
 ---
 
@@ -114,6 +114,42 @@ Converts [LangChain](https://langchain.com) and [LangMem](https://langchain-ai.g
 | `created_at` | `created_at` |
 | `updated_at` | `updated_at` |
 | `score` | `metadata.score` |
+
+---
+
+## Cognee / COGX (`cognee`)
+
+Converts [Cognee](https://cognee.ai) COGX JSON graph exports (`dataset_name`, `nodes`, `edges`). Maps `Chunk`/`Document`/`Memory` nodes to `memories`, `nodes`/`edges` to `knowledge_graph`, `dataset_name` to `namespace`, and edge `evidence` to `source_memory_ids`.
+
+---
+
+## Zep / Graphiti (`zep`)
+
+Converts [Zep](https://getzep.com) / Graphiti exports (`facts`, `episodes`, `nodes`, `edges`). Preserves bi-temporal `valid_at` / `invalid_at` on both memories (`valid_from` / `valid_until`) and graph edges (`invalidated_at`).
+
+---
+
+## Letta / MemGPT (`letta`)
+
+Converts [Letta](https://letta.com) exports containing `memory_blocks` / `core_memory` and archival `passages`.
+
+---
+
+## Supermemory (`supermemory`)
+
+Converts [Supermemory](https://supermemory.ai) v5 (`namespace` + `documents`) and legacy v3/v4 (`containerTags`) exports, preserving `expiresAt` as `valid_until`.
+
+---
+
+## Hindsight (`hindsight`)
+
+Converts Vectorize [Hindsight](https://vectorize.io) bank exports (`bank_id` → `namespace`, `world`/`experience`/`observation` types, and `trust_level`).
+
+---
+
+## PAM (`pam`)
+
+Bridge adapter for [Portable AI Memory](https://portable-ai-memory.org) records (`memory_id`, `scope`, `content.subject`, `provenance`, `relations`).
 
 ---
 
@@ -199,9 +235,9 @@ class MyAdapter implements MifAdapter {
 Register your adapter:
 
 ```python
-from mif.registry import AdapterRegistry
+from mif import AdapterRegistry
 registry = AdapterRegistry()
-registry.adapters.insert(0, MyAdapter())  # highest priority
+registry.register(MyAdapter())  # prepended for highest priority
 ```
 
 ```typescript

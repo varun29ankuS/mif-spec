@@ -20,6 +20,7 @@ export interface Source {
   source_type?: string;
   session_id?: string;
   agent_name?: string;
+  trust_level?: string;
   [key: string]: unknown;
 }
 
@@ -37,7 +38,11 @@ export interface Memory {
   parent_id?: string | null;
   related_memory_ids?: string[];
   agent_id?: string | null;
+  user_id?: string | null;
+  namespace?: string | null;
   external_id?: string | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
   version?: number;
   [key: string]: unknown;
 }
@@ -62,6 +67,7 @@ export interface GraphRelationship {
   confidence?: number;
   created_at?: string;
   invalidated_at?: string | null;
+  source_memory_ids?: string[];
   [key: string]: unknown;
 }
 

@@ -114,11 +114,39 @@
             { "type": "null" }
           ]
         },
+        "user_id": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Optional per-memory user identifier for multi-user exports"
+        },
+        "namespace": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Optional logical partition, bank, or dataset scope (e.g., Supermemory namespace, Hindsight bank_id, Cognee dataset_name)"
+        },
         "external_id": {
           "oneOf": [
             { "type": "string" },
             { "type": "null" }
           ]
+        },
+        "valid_from": {
+          "oneOf": [
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ],
+          "description": "Bi-temporal start of validity (ISO 8601)"
+        },
+        "valid_until": {
+          "oneOf": [
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ],
+          "description": "Bi-temporal end or invalidation timestamp (ISO 8601)"
         },
         "version": {
           "type": "integer",
@@ -163,7 +191,11 @@
       "properties": {
         "source_type": { "type": "string" },
         "session_id": { "type": "string" },
-        "agent_name": { "type": "string" }
+        "agent_name": { "type": "string" },
+        "trust_level": {
+          "type": "string",
+          "description": "Provenance trust rating (e.g., high, medium, low, or custom) for anti-poisoning defense"
+        }
       },
       "additionalProperties": true
     },
@@ -221,6 +253,11 @@
             { "type": "string", "format": "date-time" },
             { "type": "null" }
           ]
+        },
+        "source_memory_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Optional evidence/provenance references to source memories or chunks"
         }
       },
       "additionalProperties": true

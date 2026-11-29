@@ -8,7 +8,14 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any
 
-from mif.models import MifDocument, Memory, Source
+from mif.models import (
+    MifDocument,
+    Memory,
+    Source,
+    KnowledgeGraph,
+    GraphEntity,
+    GraphRelationship,
+)
 
 
 class MifAdapter(ABC):
@@ -58,22 +65,52 @@ def _ensure_uuid(s: str | None) -> str:
     return str(uuid.uuid4())
 
 
+def _try_parse_json_list(data: str) -> list[dict[str, Any]] | None:
+    """Fast-path parse of a JSON array whose first element is a dict."""
+    trimmed = data.lstrip()
+    if not trimmed.startswith("["):
+        return None
+    try:
+        parsed = json.loads(trimmed)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        return parsed
+    return None
+
+
+def _try_parse_json_object(data: str) -> dict[str, Any] | None:
+    """Fast-path parse of a JSON object."""
+    trimmed = data.lstrip()
+    if not trimmed.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(trimmed)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if isinstance(parsed, dict):
+        return parsed
+    return None
+
+
 # ---------------------------------------------------------------------------
-# Shodh adapter (MIF v2 native + v1 backward compat)
+# MIF v2 native adapter (with Shodh v1/v2 backward-compatible alias)
 # ---------------------------------------------------------------------------
 
-class ShodhAdapter(MifAdapter):
+class MifJsonAdapter(MifAdapter):
+    """Native MIF v2 JSON adapter (also upgrades legacy MIF v1)."""
+
     def name(self) -> str:
-        return "Shodh Memory (MIF v2/v1)"
+        return "MIF v2 JSON"
 
     def format_id(self) -> str:
-        return "shodh"
+        return "mif"
 
     def detect(self, data: str) -> bool:
-        trimmed = data.lstrip()
-        if not trimmed.startswith("{"):
+        obj = _try_parse_json_object(data)
+        if obj is None:
             return False
-        return '"mif_version"' in trimmed or '"shodh-memory"' in trimmed
+        return "mif_version" in obj or '"shodh-memory"' in data
 
     def to_mif(self, data: str) -> MifDocument:
         parsed = json.loads(data)
@@ -115,6 +152,16 @@ class ShodhAdapter(MifAdapter):
         return json.dumps(doc.to_dict(), indent=2, ensure_ascii=False)
 
 
+class ShodhAdapter(MifJsonAdapter):
+    """Backward-compatible alias for MifJsonAdapter (format_id='shodh')."""
+
+    def name(self) -> str:
+        return "Shodh Memory (MIF v2/v1)"
+
+    def format_id(self) -> str:
+        return "shodh"
+
+
 def _strip_prefix_uuid(s: str, prefix: str) -> str:
     stripped = s.removeprefix(prefix)
     return _ensure_uuid(stripped)
@@ -132,10 +179,10 @@ class Mem0Adapter(MifAdapter):
         return "mem0"
 
     def detect(self, data: str) -> bool:
-        trimmed = data.lstrip()
-        if not trimmed.startswith("["):
+        items = _try_parse_json_list(data)
+        if not items:
             return False
-        return '"memory"' in trimmed and '"mif_version"' not in trimmed
+        return "memory" in items[0] and "mif_version" not in items[0]
 
     def to_mif(self, data: str) -> MifDocument:
         items = json.loads(data)
@@ -194,6 +241,7 @@ class Mem0Adapter(MifAdapter):
                 metadata=metadata,
                 source=Source(source_type="mem0"),
                 agent_id=item.get("agent_id"),
+                user_id=item.get("user_id"),
                 external_id=item.get("id"),
             ))
 
@@ -218,8 +266,9 @@ class Mem0Adapter(MifAdapter):
                 "created_at": m.created_at,
                 "updated_at": m.updated_at or m.created_at,
             }
-            if user_id:
-                obj["user_id"] = user_id
+            item_user_id = m.user_id or user_id
+            if item_user_id:
+                obj["user_id"] = item_user_id
             if m.metadata:
                 obj["metadata"] = m.metadata
             items.append(obj)
@@ -238,8 +287,8 @@ class GenericJsonAdapter(MifAdapter):
         return "generic"
 
     def detect(self, data: str) -> bool:
-        trimmed = data.lstrip()
-        return trimmed.startswith("[") and '"content"' in trimmed
+        items = _try_parse_json_list(data)
+        return bool(items and "content" in items[0])
 
     def to_mif(self, data: str) -> MifDocument:
         items = json.loads(data)
@@ -465,10 +514,8 @@ class CrewAIAdapter(MifAdapter):
         return "crewai"
 
     def detect(self, data: str) -> bool:
-        trimmed = data.lstrip()
-        if not trimmed.startswith("["):
-            return False
-        return '"task_description"' in trimmed
+        items = _try_parse_json_list(data)
+        return bool(items and "task_description" in items[0])
 
     def to_mif(self, data: str) -> MifDocument:
         items = json.loads(data)
@@ -562,10 +609,8 @@ class LangChainAdapter(MifAdapter):
         return "langchain"
 
     def detect(self, data: str) -> bool:
-        trimmed = data.lstrip()
-        if not trimmed.startswith("["):
-            return False
-        return '"namespace"' in trimmed and '"value"' in trimmed
+        items = _try_parse_json_list(data)
+        return bool(items and "namespace" in items[0] and "value" in items[0])
 
     def to_mif(self, data: str) -> MifDocument:
         items = json.loads(data)
@@ -620,7 +665,7 @@ class LangChainAdapter(MifAdapter):
                 created_at=created_at,
                 updated_at=updated_at,
                 tags=tags,
-                metadata=metadata if metadata else None,
+                metadata=metadata,
                 source=Source(source_type="langchain"),
                 external_id=item.get("key"),
             ))
@@ -654,3 +699,826 @@ class LangChainAdapter(MifAdapter):
 
             items.append(obj)
         return json.dumps(items, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# Zep / Graphiti adapter (facts, episodes, and temporal knowledge graph)
+# ---------------------------------------------------------------------------
+
+class ZepAdapter(MifAdapter):
+    """Convert Zep / Graphiti exports to/from MIF v2 (including knowledge graph)."""
+
+    def name(self) -> str:
+        return "Zep / Graphiti"
+
+    def format_id(self) -> str:
+        return "zep"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is not None:
+            if "mif_version" in obj:
+                return False
+            return any(k in obj for k in ("facts", "edges", "episodes"))
+        items = _try_parse_json_list(data)
+        if items:
+            first = items[0]
+            if "fact" in first:
+                return True
+            if "source_node_uuid" in first and "target_node_uuid" in first:
+                return True
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        if isinstance(parsed, list):
+            facts = parsed
+            episodes: list[dict[str, Any]] = []
+            nodes: list[dict[str, Any]] = []
+            edges: list[dict[str, Any]] = []
+            user_id = None
+        elif isinstance(parsed, dict):
+            facts = parsed.get("facts", []) or []
+            episodes = parsed.get("episodes", []) or []
+            nodes = parsed.get("nodes", []) or []
+            edges = parsed.get("edges", []) or []
+            user_id = parsed.get("user_id")
+        else:
+            raise ValueError("Zep format requires a JSON object or array")
+
+        memories: list[Memory] = []
+
+        for item in facts:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("fact") or item.get("content") or ""
+            if not content:
+                continue
+            raw_id = item.get("uuid") or item.get("id")
+            metadata: dict[str, Any] = {}
+            if item.get("rating") is not None:
+                metadata["score"] = item["rating"]
+            if item.get("name"):
+                metadata["relation_type"] = item["name"]
+
+            valid_from = _parse_datetime(item["valid_at"]) if item.get("valid_at") else None
+            invalid_raw = item.get("invalid_at") or item.get("expired_at")
+            valid_until = _parse_datetime(invalid_raw) if invalid_raw else None
+
+            memories.append(Memory(
+                id=_ensure_uuid(raw_id),
+                content=content,
+                memory_type="learning",
+                created_at=_parse_datetime(item.get("created_at")),
+                valid_from=valid_from,
+                valid_until=valid_until,
+                metadata=metadata,
+                source=Source(source_type="zep"),
+                user_id=item.get("user_id") or user_id,
+                external_id=raw_id,
+            ))
+
+        for ep in episodes:
+            if not isinstance(ep, dict):
+                continue
+            content = ep.get("content") or ep.get("data") or ""
+            if not content:
+                continue
+            raw_id = ep.get("uuid") or ep.get("id")
+            memories.append(Memory(
+                id=_ensure_uuid(raw_id),
+                content=content,
+                memory_type="conversation" if ep.get("role") else "observation",
+                created_at=_parse_datetime(ep.get("created_at")),
+                source=Source(source_type="zep", session_id=ep.get("session_id")),
+                user_id=ep.get("user_id") or user_id,
+                external_id=raw_id,
+            ))
+
+        kg: KnowledgeGraph | None = None
+        if nodes or edges:
+            graph_entities = [
+                GraphEntity(
+                    id=str(n.get("uuid") or n.get("id") or _ensure_uuid(None)),
+                    name=str(n.get("name", "")),
+                    types=list(n.get("labels", [])) if isinstance(n.get("labels"), list) else [],
+                    summary=n.get("summary"),
+                    created_at=_parse_datetime(n["created_at"]) if n.get("created_at") else None,
+                )
+                for n in nodes
+                if isinstance(n, dict) and n.get("name")
+            ]
+            graph_rels = [
+                GraphRelationship(
+                    id=str(e.get("uuid") or e.get("id") or _ensure_uuid(None)),
+                    source_entity_id=str(e["source_node_uuid"]),
+                    target_entity_id=str(e["target_node_uuid"]),
+                    relation_type=str(e.get("name") or e.get("relation_type") or "relates_to"),
+                    context=e.get("fact") or e.get("context"),
+                    created_at=_parse_datetime(e["created_at"]) if e.get("created_at") else None,
+                    invalidated_at=(
+                        _parse_datetime(e.get("invalid_at") or e.get("expired_at"))
+                        if (e.get("invalid_at") or e.get("expired_at"))
+                        else None
+                    ),
+                )
+                for e in edges
+                if isinstance(e, dict) and e.get("source_node_uuid") and e.get("target_node_uuid")
+            ]
+            if graph_entities or graph_rels:
+                kg = KnowledgeGraph(entities=graph_entities, relationships=graph_rels)
+
+        doc = MifDocument(
+            memories=memories,
+            knowledge_graph=kg,
+            generator={"name": "zep-import", "version": "1.0"},
+        )
+        if user_id:
+            doc.export_meta = {"user_id": user_id}
+        return doc
+
+    def from_mif(self, doc: MifDocument) -> str:
+        facts = []
+        for m in doc.memories:
+            obj: dict[str, Any] = {
+                "uuid": m.external_id or m.id,
+                "fact": m.content,
+                "created_at": m.created_at,
+            }
+            if m.valid_from:
+                obj["valid_at"] = m.valid_from
+            if m.valid_until:
+                obj["invalid_at"] = m.valid_until
+            if m.metadata and "score" in m.metadata:
+                obj["rating"] = m.metadata["score"]
+            facts.append(obj)
+
+        out: dict[str, Any] = {"facts": facts}
+        if doc.export_meta and doc.export_meta.get("user_id"):
+            out["user_id"] = doc.export_meta["user_id"]
+
+        if doc.knowledge_graph:
+            out["nodes"] = [
+                {
+                    "uuid": e.id,
+                    "name": e.name,
+                    "labels": e.types,
+                    **({"summary": e.summary} if e.summary else {}),
+                    **({"created_at": e.created_at} if e.created_at else {}),
+                }
+                for e in doc.knowledge_graph.entities
+            ]
+            out["edges"] = [
+                {
+                    "uuid": r.id,
+                    "source_node_uuid": r.source_entity_id,
+                    "target_node_uuid": r.target_entity_id,
+                    "name": r.relation_type,
+                    **({"fact": r.context} if r.context else {}),
+                    **({"created_at": r.created_at} if r.created_at else {}),
+                    **({"invalid_at": r.invalidated_at} if r.invalidated_at else {}),
+                }
+                for r in doc.knowledge_graph.relationships
+            ]
+
+        return json.dumps(out, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# Letta (MemGPT) adapter (core memory blocks + archival passages)
+# ---------------------------------------------------------------------------
+
+class LettaAdapter(MifAdapter):
+    """Convert Letta / MemGPT memory exports (core blocks + archival passages) to/from MIF v2."""
+
+    def name(self) -> str:
+        return "Letta (MemGPT)"
+
+    def format_id(self) -> str:
+        return "letta"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is not None:
+            if "mif_version" in obj:
+                return False
+            return any(k in obj for k in ("passages", "core_memory", "memory_blocks"))
+        items = _try_parse_json_list(data)
+        if items:
+            first = items[0]
+            return "text" in first and any(
+                k in first for k in ("embedding_config", "archive_id", "passage_id")
+            )
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        if isinstance(parsed, list):
+            blocks: list[dict[str, Any]] = []
+            passages = parsed
+            agent_id = None
+        elif isinstance(parsed, dict):
+            blocks = parsed.get("memory_blocks") or parsed.get("core_memory") or []
+            passages = parsed.get("passages") or []
+            agent_id = parsed.get("agent_id")
+        else:
+            raise ValueError("Letta format requires a JSON object or array")
+
+        memories: list[Memory] = []
+
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            value = block.get("value", "")
+            if not value:
+                continue
+            label = str(block.get("label", "core"))
+            metadata: dict[str, Any] = {"block_label": label}
+            if block.get("description"):
+                metadata["description"] = block["description"]
+            if block.get("limit") is not None:
+                metadata["limit"] = block["limit"]
+
+            memories.append(Memory(
+                id=_ensure_uuid(block.get("id")),
+                content=str(value),
+                memory_type="context",
+                created_at=_parse_datetime(block.get("created_at")),
+                tags=["core_memory", label],
+                metadata=metadata,
+                source=Source(source_type="letta"),
+                agent_id=block.get("agent_id") or agent_id,
+                external_id=block.get("id"),
+            ))
+
+        for p in passages:
+            if not isinstance(p, dict):
+                continue
+            text = p.get("text") or p.get("content") or ""
+            if not text:
+                continue
+            raw_tags = p.get("tags", [])
+            tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+            meta = dict(p["metadata"]) if isinstance(p.get("metadata"), dict) else {}
+
+            memories.append(Memory(
+                id=_ensure_uuid(p.get("id")),
+                content=str(text),
+                memory_type="observation",
+                created_at=_parse_datetime(p.get("created_at")),
+                tags=tags,
+                metadata=meta,
+                source=Source(source_type="letta"),
+                agent_id=p.get("agent_id") or agent_id,
+                external_id=p.get("id"),
+            ))
+
+        return MifDocument(
+            memories=memories,
+            generator={"name": "letta-import", "version": "1.0"},
+        )
+
+    def from_mif(self, doc: MifDocument) -> str:
+        memory_blocks = []
+        passages = []
+
+        for m in doc.memories:
+            if m.metadata and "block_label" in m.metadata:
+                block: dict[str, Any] = {
+                    "id": m.external_id or m.id,
+                    "label": m.metadata["block_label"],
+                    "value": m.content,
+                }
+                if "description" in m.metadata:
+                    block["description"] = m.metadata["description"]
+                if "limit" in m.metadata:
+                    block["limit"] = m.metadata["limit"]
+                memory_blocks.append(block)
+            else:
+                passage: dict[str, Any] = {
+                    "id": m.external_id or m.id,
+                    "text": m.content,
+                    "created_at": m.created_at,
+                }
+                if m.tags:
+                    passage["tags"] = m.tags
+                if m.metadata:
+                    passage["metadata"] = m.metadata
+                if m.agent_id:
+                    passage["agent_id"] = m.agent_id
+                passages.append(passage)
+
+        out: dict[str, Any] = {
+            "memory_blocks": memory_blocks,
+            "passages": passages,
+        }
+        return json.dumps(out, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# Cognee (COGX) adapter (typed graph nodes + edges + evidence)
+# ---------------------------------------------------------------------------
+
+class CogneeAdapter(MifAdapter):
+    """Convert Cognee COGX JSON graph exports to/from MIF v2."""
+
+    def name(self) -> str:
+        return "Cognee (COGX)"
+
+    def format_id(self) -> str:
+        return "cognee"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is None or "mif_version" in obj:
+            return False
+        if "dataset_name" in obj and ("nodes" in obj or "edges" in obj):
+            return True
+        if "nodes" in obj and "edges" in obj:
+            edges = obj.get("edges")
+            if isinstance(edges, list) and edges and isinstance(edges[0], dict):
+                if "source" in edges[0] and "target" in edges[0]:
+                    return True
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        if not isinstance(parsed, dict):
+            raise ValueError("Cognee COGX format requires a JSON object")
+
+        dataset = parsed.get("dataset_name")
+        nodes = parsed.get("nodes") or []
+        edges = parsed.get("edges") or []
+
+        memories: list[Memory] = []
+        entities: list[GraphEntity] = []
+        relationships: list[GraphRelationship] = []
+
+        for n in nodes:
+            if not isinstance(n, dict):
+                continue
+            nid = str(n.get("id") or _ensure_uuid(None))
+            labels = [str(l) for l in n.get("labels", [])] if isinstance(n.get("labels"), list) else []
+            props = dict(n.get("properties", {})) if isinstance(n.get("properties"), dict) else {}
+
+            # Text/chunk/memory nodes become MIF memories
+            text = props.get("text") or props.get("content")
+            if text and any(l.lower() in {"chunk", "document", "memory", "fact"} for l in labels):
+                memories.append(Memory(
+                    id=_ensure_uuid(nid),
+                    content=str(text),
+                    memory_type="learning" if "Fact" in labels else "observation",
+                    created_at=_parse_datetime(props.get("created_at")),
+                    namespace=dataset,
+                    tags=[l.lower() for l in labels],
+                    metadata={k: v for k, v in props.items() if k not in {"text", "content", "created_at"}},
+                    source=Source(source_type="cognee"),
+                    external_id=nid,
+                ))
+
+            entity_name = str(props.get("name") or props.get("title") or nid)
+            attrs = {k: v for k, v in props.items() if k not in {"name", "summary", "created_at"}}
+            entities.append(GraphEntity(
+                id=nid,
+                name=entity_name,
+                types=labels,
+                attributes=attrs,
+                summary=props.get("summary"),
+                created_at=_parse_datetime(props["created_at"]) if props.get("created_at") else None,
+            ))
+
+        for e in edges:
+            if not isinstance(e, dict):
+                continue
+            src = e.get("source")
+            tgt = e.get("target")
+            if not src or not tgt:
+                continue
+            eid = str(e.get("id") or _ensure_uuid(None))
+            rel_type = str(e.get("type") or "relates_to")
+            props = dict(e.get("properties", {})) if isinstance(e.get("properties"), dict) else {}
+
+            raw_conf = props.get("confidence")
+            if isinstance(raw_conf, dict):
+                confidence = raw_conf.get("score")
+            elif isinstance(raw_conf, (int, float)):
+                confidence = float(raw_conf)
+            else:
+                confidence = None
+
+            evidence = props.get("evidence")
+            source_mem_ids: list[str] = []
+            if isinstance(evidence, list):
+                for ev in evidence:
+                    if isinstance(ev, dict) and ev.get("ref"):
+                        source_mem_ids.append(str(ev["ref"]))
+                    elif isinstance(ev, str):
+                        source_mem_ids.append(ev)
+
+            relationships.append(GraphRelationship(
+                id=eid,
+                source_entity_id=str(src),
+                target_entity_id=str(tgt),
+                relation_type=rel_type,
+                context=props.get("context") or props.get("semantic_kind"),
+                confidence=confidence,
+                created_at=_parse_datetime(props["valid_from"]) if props.get("valid_from") else None,
+                invalidated_at=_parse_datetime(props["valid_to"]) if props.get("valid_to") else None,
+                source_memory_ids=source_mem_ids,
+            ))
+
+        kg = KnowledgeGraph(entities=entities, relationships=relationships) if (entities or relationships) else None
+        doc = MifDocument(
+            memories=memories,
+            knowledge_graph=kg,
+            generator={"name": "cognee-import", "version": str(parsed.get("version", "1.0"))},
+        )
+        if dataset:
+            doc.vendor_extensions["cognee"] = {"dataset_name": dataset}
+        return doc
+
+    def from_mif(self, doc: MifDocument) -> str:
+        dataset = (
+            (doc.vendor_extensions.get("cognee") or {}).get("dataset_name")
+            if isinstance(doc.vendor_extensions, dict)
+            else None
+        ) or (doc.memories[0].namespace if doc.memories and doc.memories[0].namespace else "default")
+
+        nodes: list[dict[str, Any]] = []
+        edges: list[dict[str, Any]] = []
+
+        if doc.knowledge_graph:
+            for ent in doc.knowledge_graph.entities:
+                props: dict[str, Any] = {"name": ent.name, **ent.attributes}
+                if ent.summary:
+                    props["summary"] = ent.summary
+                if ent.created_at:
+                    props["created_at"] = ent.created_at
+                nodes.append({
+                    "id": ent.id,
+                    "labels": ent.types or ["Entity"],
+                    "properties": props,
+                })
+            for rel in doc.knowledge_graph.relationships:
+                props = {}
+                if rel.context:
+                    props["semantic_kind"] = rel.context
+                if rel.created_at:
+                    props["valid_from"] = rel.created_at
+                if rel.invalidated_at is not None:
+                    props["valid_to"] = rel.invalidated_at
+                if rel.confidence is not None:
+                    props["confidence"] = {"score": rel.confidence}
+                if rel.source_memory_ids:
+                    props["evidence"] = [{"role": "derived", "ref": ref} for ref in rel.source_memory_ids]
+                edges.append({
+                    "id": rel.id,
+                    "source": rel.source_entity_id,
+                    "target": rel.target_entity_id,
+                    "type": rel.relation_type,
+                    "properties": props,
+                })
+
+        for m in doc.memories:
+            nodes.append({
+                "id": m.external_id or m.id,
+                "labels": ["Memory"],
+                "properties": {
+                    "content": m.content,
+                    "created_at": m.created_at,
+                    **m.metadata,
+                },
+            })
+
+        return json.dumps(
+            {"dataset_name": dataset, "version": "1.0", "nodes": nodes, "edges": edges},
+            indent=2,
+            ensure_ascii=False,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Supermemory adapter (v5 namespace + v3/v4 containerTags)
+# ---------------------------------------------------------------------------
+
+class SupermemoryAdapter(MifAdapter):
+    """Convert Supermemory (v5 namespace & legacy containerTags) exports to/from MIF v2."""
+
+    def name(self) -> str:
+        return "Supermemory"
+
+    def format_id(self) -> str:
+        return "supermemory"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is not None and "mif_version" not in obj:
+            if "documents" in obj and ("namespace" in obj or "containerTags" in obj or "containerTag" in obj):
+                return True
+            if "memories" in obj and ("namespace" in obj or "containerTags" in obj or "containerTag" in obj):
+                return True
+        items = _try_parse_json_list(data)
+        if items:
+            first = items[0]
+            if "content" in first and any(k in first for k in ("containerTags", "containerTag", "customId")):
+                return True
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        default_ns: str | None = None
+        if isinstance(parsed, list):
+            items = parsed
+        elif isinstance(parsed, dict):
+            default_ns = parsed.get("namespace") or parsed.get("containerTag")
+            items = parsed.get("documents") or parsed.get("memories") or []
+        else:
+            raise ValueError("Supermemory format requires a JSON object or array")
+
+        memories: list[Memory] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content", "")
+            if not content:
+                continue
+            raw_id = item.get("customId") or item.get("id")
+            container_tags = item.get("containerTags") or []
+            if isinstance(container_tags, str):
+                container_tags = [container_tags]
+            ns = item.get("namespace") or item.get("containerTag") or default_ns
+            if not ns and container_tags:
+                ns = str(container_tags[0])
+            tags = [str(t) for t in container_tags] if isinstance(container_tags, list) else []
+
+            expires = item.get("expiresAt") or item.get("expires_at")
+            valid_until = _parse_datetime(expires) if expires else None
+            meta = dict(item["metadata"]) if isinstance(item.get("metadata"), dict) else {}
+
+            memories.append(Memory(
+                id=_ensure_uuid(raw_id),
+                content=str(content),
+                memory_type="observation",
+                created_at=_parse_datetime(item.get("createdAt") or item.get("created_at")),
+                updated_at=_parse_datetime(item["updatedAt"]) if item.get("updatedAt") else None,
+                valid_until=valid_until,
+                namespace=ns,
+                tags=tags,
+                metadata=meta,
+                source=Source(source_type="supermemory"),
+                external_id=raw_id,
+            ))
+
+        return MifDocument(
+            memories=memories,
+            generator={"name": "supermemory-import", "version": "5.0"},
+        )
+
+    def from_mif(self, doc: MifDocument) -> str:
+        ns = next((m.namespace for m in doc.memories if m.namespace), "default")
+        documents = []
+        for m in doc.memories:
+            obj: dict[str, Any] = {
+                "id": m.external_id or m.id,
+                "content": m.content,
+                "createdAt": m.created_at,
+            }
+            if m.updated_at:
+                obj["updatedAt"] = m.updated_at
+            if m.valid_until:
+                obj["expiresAt"] = m.valid_until
+            if m.tags:
+                obj["containerTags"] = m.tags
+            if m.metadata:
+                obj["metadata"] = m.metadata
+            documents.append(obj)
+
+        return json.dumps({"namespace": ns, "documents": documents}, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# Hindsight (Vectorize) adapter (banks + world/experience/observation items)
+# ---------------------------------------------------------------------------
+
+class HindsightAdapter(MifAdapter):
+    """Convert Hindsight (Vectorize) bank memory exports to/from MIF v2."""
+
+    def name(self) -> str:
+        return "Hindsight"
+
+    def format_id(self) -> str:
+        return "hindsight"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is not None and "mif_version" not in obj:
+            if "bank_id" in obj and ("items" in obj or "memories" in obj):
+                return True
+        items = _try_parse_json_list(data)
+        if items:
+            first = items[0]
+            if "bank_id" in first and "content" in first:
+                return True
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        default_bank: str | None = None
+        if isinstance(parsed, list):
+            items = parsed
+        elif isinstance(parsed, dict):
+            default_bank = parsed.get("bank_id")
+            items = parsed.get("items") or parsed.get("memories") or []
+        else:
+            raise ValueError("Hindsight format requires a JSON object or array")
+
+        type_map = {
+            "world": "learning",
+            "experience": "observation",
+            "observation": "observation",
+        }
+
+        memories: list[Memory] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content", "")
+            if not content:
+                continue
+            raw_type = str(item.get("type") or "observation").lower()
+            mem_type = type_map.get(raw_type, raw_type)
+            bank_id = item.get("bank_id") or default_bank
+            meta = dict(item["metadata"]) if isinstance(item.get("metadata"), dict) else {}
+            if raw_type in {"world", "experience"}:
+                meta.setdefault("hindsight_type", raw_type)
+            if item.get("score") is not None:
+                meta["score"] = item["score"]
+
+            memories.append(Memory(
+                id=_ensure_uuid(item.get("id")),
+                content=str(content),
+                memory_type=mem_type,
+                created_at=_parse_datetime(item.get("timestamp") or item.get("created_at")),
+                namespace=bank_id,
+                metadata=meta,
+                source=Source(
+                    source_type="hindsight",
+                    trust_level=item.get("trust_level"),
+                ),
+                external_id=item.get("id"),
+            ))
+
+        return MifDocument(
+            memories=memories,
+            generator={"name": "hindsight-import", "version": "1.0"},
+        )
+
+    def from_mif(self, doc: MifDocument) -> str:
+        bank_id = next((m.namespace for m in doc.memories if m.namespace), "default")
+        items = []
+        for m in doc.memories:
+            meta = dict(m.metadata) if m.metadata else {}
+            h_type = meta.pop("hindsight_type", None) or (
+                "world" if m.memory_type == "learning" else "observation"
+            )
+            obj: dict[str, Any] = {
+                "id": m.external_id or m.id,
+                "content": m.content,
+                "type": h_type,
+                "timestamp": m.created_at,
+            }
+            if m.source and m.source.trust_level:
+                obj["trust_level"] = m.source.trust_level
+            if meta:
+                obj["metadata"] = meta
+            items.append(obj)
+
+        return json.dumps({"bank_id": bank_id, "items": items}, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# PAM (Portable AI Memory) bridge adapter
+# ---------------------------------------------------------------------------
+
+class PamAdapter(MifAdapter):
+    """Bridge adapter between PAM (Portable AI Memory) JSON and MIF v2."""
+
+    def name(self) -> str:
+        return "PAM (Portable AI Memory)"
+
+    def format_id(self) -> str:
+        return "pam"
+
+    def detect(self, data: str) -> bool:
+        obj = _try_parse_json_object(data)
+        if obj is not None and "mif_version" not in obj:
+            if "memory_id" in obj and "content" in obj:
+                return True
+            if "records" in obj and isinstance(obj["records"], list) and obj["records"]:
+                first = obj["records"][0]
+                if isinstance(first, dict) and "memory_id" in first:
+                    return True
+        items = _try_parse_json_list(data)
+        if items:
+            first = items[0]
+            if "memory_id" in first and "content" in first:
+                return True
+        return False
+
+    def to_mif(self, data: str) -> MifDocument:
+        parsed = json.loads(data)
+        if isinstance(parsed, list):
+            records = parsed
+        elif isinstance(parsed, dict) and "records" in parsed:
+            records = parsed["records"] or []
+        elif isinstance(parsed, dict) and "memory_id" in parsed:
+            records = [parsed]
+        else:
+            raise ValueError("PAM format requires a PAM record object or array of records")
+
+        memories: list[Memory] = []
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            raw_content = rec.get("content")
+            meta: dict[str, Any] = {}
+            if isinstance(raw_content, dict):
+                content = str(raw_content.get("subject") or raw_content.get("text") or "")
+                if raw_content.get("confidence") is not None:
+                    meta["score"] = raw_content["confidence"]
+                if raw_content.get("decay_factor") is not None:
+                    meta["decay_factor"] = raw_content["decay_factor"]
+            else:
+                content = str(raw_content or "")
+            if not content:
+                continue
+
+            prov = rec.get("provenance") if isinstance(rec.get("provenance"), dict) else {}
+            src = Source(
+                source_type="pam",
+                session_id=prov.get("source_session"),
+                agent_name=prov.get("source_agent"),
+                trust_level=prov.get("trust_level"),
+            )
+            if prov.get("extraction_method"):
+                meta["extraction_method"] = prov["extraction_method"]
+
+            related: list[str] = []
+            if isinstance(rec.get("relations"), list):
+                for rel in rec["relations"]:
+                    if isinstance(rel, dict) and rel.get("target_memory_id"):
+                        related.append(str(rel["target_memory_id"]))
+
+            memories.append(Memory(
+                id=_ensure_uuid(rec.get("memory_id")),
+                content=content,
+                memory_type=str(rec.get("type") or "observation"),
+                created_at=_parse_datetime(rec.get("timestamp")),
+                namespace=rec.get("scope"),
+                metadata=meta,
+                source=src,
+                related_memory_ids=related,
+                external_id=rec.get("memory_id"),
+            ))
+
+        return MifDocument(
+            memories=memories,
+            generator={"name": "pam-import", "version": "1.0"},
+        )
+
+    def from_mif(self, doc: MifDocument) -> str:
+        records = []
+        for m in doc.memories:
+            content_obj: dict[str, Any] = {"subject": m.content}
+            if m.metadata and "score" in m.metadata:
+                content_obj["confidence"] = m.metadata["score"]
+            if m.metadata and "decay_factor" in m.metadata:
+                content_obj["decay_factor"] = m.metadata["decay_factor"]
+
+            rec: dict[str, Any] = {
+                "version": "1.0",
+                "memory_id": m.external_id or m.id,
+                "timestamp": m.created_at,
+                "type": m.memory_type or "observation",
+                "content": content_obj,
+            }
+            if m.namespace:
+                rec["scope"] = m.namespace
+            if m.source:
+                prov: dict[str, Any] = {}
+                if m.source.agent_name:
+                    prov["source_agent"] = m.source.agent_name
+                if m.source.session_id:
+                    prov["source_session"] = m.source.session_id
+                if m.source.trust_level:
+                    prov["trust_level"] = m.source.trust_level
+                if prov:
+                    rec["provenance"] = prov
+            if m.related_memory_ids:
+                rec["relations"] = [
+                    {"target_memory_id": rid, "relation_type": "related"}
+                    for rid in m.related_memory_ids
+                ]
+            records.append(rec)
+
+        return json.dumps({"version": "1.0", "records": records}, indent=2, ensure_ascii=False)

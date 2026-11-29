@@ -49,7 +49,7 @@ from mif import load, dump, convert
 doc = load(open("memories.json").read())
 
 # Convert between formats
-result = convert(data, from_format="mem0", to_format="shodh")
+result = convert(data, from_format="mem0", to_format="mif")
 ```
 
 ### npm
@@ -62,14 +62,14 @@ npm install @varunshodh/mif-tools
 import { load, dump, convert } from "@varunshodh/mif-tools";
 
 const doc = load(fs.readFileSync("memories.json", "utf-8"));
-const result = convert(data, { fromFormat: "mem0", toFormat: "shodh" });
+const result = convert(data, { fromFormat: "mem0", toFormat: "mif" });
 ```
 
 ### CLI
 
 ```bash
-mif convert export.json --from mem0 --to shodh -o memories.mif.json
-mif validate memories.mif.json
+mif convert export.json --from mem0 --to mif -o memories.mif.json
+mif validate --strict memories.mif.json
 mif inspect memories.json
 mif formats
 ```
@@ -78,10 +78,16 @@ mif formats
 
 | Format | ID | Description |
 |---|---|---|
-| MIF / Shodh | `shodh` | Native MIF v2 JSON (+ v1 backward compat) |
-| mem0 | `mem0` | mem0 JSON array format |
+| MIF v2 | `mif` *(alias: `shodh`)* | Native MIF v2 JSON (+ v1 backward compat) |
+| mem0 | `mem0` | mem0 / OpenMemory JSON array format |
 | CrewAI | `crewai` | CrewAI LTMSQLiteStorage export |
 | LangChain | `langchain` | LangChain/LangMem Item format |
+| Cognee (COGX) | `cognee` | Cognee graph, chunks & evidence export |
+| Zep / Graphiti | `zep` | Zep/Graphiti facts & temporal knowledge graph |
+| Letta (MemGPT) | `letta` | Letta archival passages & core memory blocks |
+| Supermemory | `supermemory` | Supermemory v5 (`namespace`) & v3/v4 (`containerTags`) |
+| Hindsight | `hindsight` | Vectorize Hindsight bank exports |
+| PAM | `pam` | Portable AI Memory bridge adapter |
 | Generic JSON | `generic` | Any JSON array with `content` field |
 | Markdown | `markdown` | YAML frontmatter + body |
 

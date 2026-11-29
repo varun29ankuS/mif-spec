@@ -10,7 +10,7 @@
 
 ```bash
 pip install mif-tools
-mif convert mem0_export.json --to shodh -o memories.mif.json
+mif convert mem0_export.json --to mif -o memories.mif.json
 ```
 
 Done. Your memories are portable.
@@ -118,12 +118,18 @@ def import_memories(data: str) -> dict:
 
 | Format | ID | Auto-detect | Description |
 |--------|----|-------------|-------------|
-| **MIF v2** | `shodh` | `"mif_version"` in JSON | Native format, lossless round-trip |
-| **mem0** | `mem0` | JSON array with `"memory"` field | mem0 memory exports |
+| **MIF v2** | `mif` *(alias: `shodh`)* | `"mif_version"` in JSON | Native format, lossless round-trip |
+| **mem0** | `mem0` | JSON array with `"memory"` field | mem0 / OpenMemory exports |
 | **CrewAI** | `crewai` | JSON array with `"task_description"` | CrewAI LTMSQLiteStorage exports |
 | **LangChain** | `langchain` | JSON array with `"namespace"` + `"value"` | LangChain/LangMem Item format |
+| **Cognee (COGX)** | `cognee` | JSON with `"dataset_name"` / `"nodes"` + `"edges"` | Cognee graph, chunks & evidence exports |
+| **Zep / Graphiti** | `zep` | JSON with `"facts"` / `"edges"` / `"episodes"` | Zep/Graphiti facts & temporal knowledge graph |
+| **Letta (MemGPT)** | `letta` | JSON with `"passages"` or `"core_memory"` / `"memory_blocks"` | Letta archival & core memory exports |
+| **Supermemory** | `supermemory` | JSON with `"namespace"`/`"containerTags"` + `"documents"` | Supermemory v5 & legacy v3/v4 exports |
+| **Hindsight** | `hindsight` | JSON with `"bank_id"` + `"items"` | Vectorize Hindsight bank exports |
+| **PAM** | `pam` | JSON with `"memory_id"` + `"content"` | Portable AI Memory bridge adapter |
 | **Generic JSON** | `generic` | JSON array with `"content"` field | Any JSON memory array |
-| **Markdown** | `markdown` | Starts with `---` | YAML frontmatter (Letta/Obsidian style) |
+| **Markdown** | `markdown` | Starts with `---` | YAML frontmatter (Obsidian/OKF/plain markdown) |
 
 ## Full Spec
 
@@ -147,7 +153,7 @@ pip install mif-tools[mcp]
 mif mcp
 ```
 
-Tools: `export_memories`, `import_memories`, `validate_memories`, `inspect_memories`, `list_formats`
+Tools: `convert_memories`, `deduplicate_memories`, `export_memories`, `import_memories`, `validate_memories`, `inspect_memories`, `list_formats`
 
 ## Adapters & Implementations
 
@@ -176,8 +182,9 @@ We welcome adapter implementations for any memory system. See [CONTRIBUTING.md](
 ## Related
 
 - [Documentation](https://varun29ankus.github.io/mif-spec/) — Full docs site
-- [MCP SEP #2342](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2342) — Original proposal to the Model Context Protocol
-- [tower-mcp #531](https://github.com/joshrotenberg/tower-mcp/issues/531) — Tracking issue in tower-mcp
+- [Conformance Suite](./conformance/README.md) — Language-agnostic fixtures for verifying MIF v2 compatibility
+- [MCP SEP #2342](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2342) — Original MCP proposal (closed pending broader ecosystem adoption)
+- [tower-mcp #531](https://github.com/joshrotenberg/tower-mcp/issues/531) — Historical tracking issue in tower-mcp (closed)
 - [shodh-memory](https://github.com/varun29ankuS/shodh-memory) — Reference implementation (Rust)
 - [mif-tools on PyPI](https://pypi.org/project/mif-tools/) — Python package
 - [@varunshodh/mif-tools on npm](https://www.npmjs.com/package/@varunshodh/mif-tools) — npm package

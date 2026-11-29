@@ -104,14 +104,14 @@ const memory = createMemory({
   tags: ["preferences"],
 });
 
-const doc = createDocument({ memories: [memory] });
+const doc = createDocument([memory]);
 ```
 
 ## CLI
 
 ```bash
-npx mif convert export.json --from mem0 --to shodh -o output.mif.json
-npx mif validate file1.json file2.json
+npx mif convert export.json --from mem0 --to mif --dedupe -o output.mif.json
+npx mif validate --strict file1.json file2.json
 npx mif inspect memories.json
 npx mif formats
 ```

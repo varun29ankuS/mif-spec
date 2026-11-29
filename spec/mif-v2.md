@@ -98,10 +98,17 @@ Each entry in the `memories` array:
 **Optional:** Everything else. Notable optional fields:
 
 - `updated_at` — ISO 8601 timestamp of last modification. If absent, consumers SHOULD treat `created_at` as the last-modified time.
+- `user_id` — Per-memory user identifier for multi-user exports. When absent, consumers SHOULD fall back to `export_meta.user_id`.
+- `namespace` — Optional logical partition, bank, or dataset scope (e.g., Supermemory `namespace`, Hindsight `bank_id`, Cognee `dataset_name`, LangMem `namespace`).
+- `valid_from` / `valid_until` — Optional bi-temporal validity window (ISO 8601). Used by temporal memory systems (e.g., Zep/Graphiti, Cognee) to distinguish when a fact was true in the real world from when it was recorded (`created_at`).
+- `source.trust_level` — Optional provenance trust rating (`high`, `medium`, `low`, or custom) to help consumers defend against prompt-injection memory poisoning.
+- `knowledge_graph.relationships[].source_memory_ids` — Optional array of source memory/chunk IDs providing evidence for an extracted graph relationship.
 
 The `content` field is plain text by default. Implementations MAY use `metadata.content_type` (e.g., `text/markdown`) to indicate alternative formats.
 
 **Metadata conventions:** Source systems often include a relevance or confidence score with each memory. When preserving this value, implementations SHOULD use `metadata.score` (number, 0–1).
+
+**Checksum convention (`export_meta.checksum`):** When present, `export_meta.checksum` MUST be formatted as `sha256:<hex>` computed over the UTF-8 canonical JSON serialization of the `memories` array (sorted object keys, no insignificant whitespace, e.g. `json.dumps(memories, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`). This allows any consumer to verify integrity independently of top-level formatting or export metadata.
 
 ### 2.1 Memory Types
 
@@ -221,7 +228,7 @@ Import result:
 }
 ```
 
-## 7. MCP Tool Conventions
+## 7. MCP Tool & Resource Conventions
 
 Memory servers implementing MIF SHOULD expose:
 
@@ -230,7 +237,24 @@ Memory servers implementing MIF SHOULD expose:
 | `export_memories` | Export user memories as MIF JSON       |
 | `import_memories` | Import MIF JSON into the memory system |
 
-These are conventions, not protocol requirements.
+Recommended parameters for `export_memories`:
+
+- `user_id` (string, optional) — Scope export to a user (when not inferred from auth context)
+- `since` (ISO 8601 string, optional) — Incremental export of memories created/updated after this timestamp
+- `limit` (integer, optional) and `cursor` (string, optional) — Pagination for large memory stores
+- `include_embeddings` (boolean, default `false`) — Include raw embedding vectors
+- `include_graph` (boolean, default `true`) — Include `knowledge_graph` if supported
+- `redact_pii` (boolean, default `false`) — Redact detected PII per Section 5
+
+Recommended parameters for `import_memories`:
+
+- `document` (object or JSON string, required) — MIF v2 document to import
+- `deduplicate` (boolean, default `true`) — Deduplicate by SHA-256 content hash per Section 6
+- `dry_run` (boolean, default `false`) — Validate and report counts without persisting
+
+**MCP Resource convention (optional):** For large exports that exceed practical tool-response sizes, servers MAY expose memories as an MCP Resource (e.g., `mif://memories`) with MIME type `application/vnd.mif+json`.
+
+These are conventions for memory servers adopting MIF, not MCP core protocol requirements.
 
 ## 8. JSON Schema
 

@@ -1,0 +1,37 @@
+{
+  "mif_version": "2.1",
+  "x_custom_top_level": "preserve-me",
+  "generator": {
+    "name": "conformance-suite",
+    "version": "1.0.0",
+    "x_build": 42
+  },
+  "memories": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "content": "Custom fields at every level MUST be accepted and preserved.",
+      "memory_type": "custom_vendor_type",
+      "created_at": "2026-01-15T10:30:00Z",
+      "entities": [
+        { "name": "MIF", "entity_type": "standard", "confidence": 1.0, "x_uri": "https://example.org/mif" }
+      ],
+      "embeddings": {
+        "model": "tiny-test",
+        "dimensions": 3,
+        "vector": [0.1, 0.2, 0.3],
+        "normalized": true,
+        "x_quantization": "fp32"
+      },
+      "source": {
+        "source_type": "user",
+        "x_channel": "cli"
+      },
+      "x_memory_extra": true
+    }
+  ],
+  "vendor_extensions": {
+    "other-vendor": {
+      "internal_score": 0.99
+    }
+  }
+}

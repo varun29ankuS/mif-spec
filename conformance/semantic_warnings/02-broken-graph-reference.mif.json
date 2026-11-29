@@ -1,0 +1,17 @@
+{
+  "mif_version": "2.0",
+  "memories": [],
+  "knowledge_graph": {
+    "entities": [
+      { "id": "e1", "name": "Rust" }
+    ],
+    "relationships": [
+      {
+        "id": "r1",
+        "source_entity_id": "e1",
+        "target_entity_id": "e-missing",
+        "relation_type": "uses"
+      }
+    ]
+  }
+}

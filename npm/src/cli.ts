@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
 import * as fs from "fs";
-import { load, dump, listFormats } from "./index";
+import { load, dump, listFormats, deduplicate } from "./index";
 import { validate, validateDeep } from "./validate";
-import type { MifDocument } from "./models";
 
 const args = process.argv.slice(2);
 const command = args[0];
+
+const VALUE_FLAGS = new Set(["-f", "--from", "-t", "--to", "-o", "--output"]);
 
 function usage(): void {
   console.log(`mif — Memory Interchange Format tools
@@ -19,18 +20,21 @@ Commands:
 
 Options:
   -f, --from <format>    Source format (auto-detected if omitted)
-  -t, --to <format>      Target format (default: shodh)
+  -t, --to <format>      Target format (default: mif)
   -o, --output <file>    Output file (stdout if omitted)
+  --dedupe               Deduplicate memories by SHA-256 content hash (convert)
+  --strict               Fail on semantic warnings (validate)
 
 Examples:
-  mif convert export.json --from mem0 --to shodh -o memories.mif.json
+  mif convert export.json --from mem0 --to mif -o memories.mif.json
   mif convert memories.mif.json --to markdown
+  mif validate --strict memories.mif.json
   mif inspect memories.json
   mif formats`);
 }
 
 function getFlag(flag: string, short?: string): string | undefined {
-  for (let i = 0; i < args.length; i++) {
+  for (let i = 1; i < args.length; i++) {
     if (args[i] === flag || (short && args[i] === short)) {
       return args[i + 1];
     }
@@ -38,29 +42,54 @@ function getFlag(flag: string, short?: string): string | undefined {
   return undefined;
 }
 
+function hasFlag(flag: string): boolean {
+  return args.slice(1).includes(flag);
+}
+
+function getPositionalArgs(): string[] {
+  const positional: string[] = [];
+  for (let i = 1; i < args.length; i++) {
+    if (VALUE_FLAGS.has(args[i])) {
+      i++; // skip flag value
+      continue;
+    }
+    if (args[i].startsWith("-")) continue;
+    positional.push(args[i]);
+  }
+  return positional;
+}
+
 function cmdConvert(): void {
-  const input = args[1];
+  const positional = getPositionalArgs();
+  const input = positional[0];
   if (!input) { console.error("Error: input file required"); process.exit(1); }
 
   const fromFormat = getFlag("--from", "-f");
-  const toFormat = getFlag("--to", "-t") || "shodh";
+  const toFormat = getFlag("--to", "-t") || "mif";
   const output = getFlag("--output", "-o");
+  const doDedupe = hasFlag("--dedupe");
 
   const data = fs.readFileSync(input, "utf-8");
-  const doc = load(data, fromFormat);
+  let doc = load(data, fromFormat);
+  let removed = 0;
+  if (doDedupe) {
+    [doc, removed] = deduplicate(doc);
+  }
   const result = dump(doc, toFormat);
 
   if (output) {
     fs.writeFileSync(output, result, "utf-8");
-    console.log(`Converted ${doc.memories.length} memories → ${output} (${toFormat})`);
+    const extra = removed ? `, ${removed} duplicates removed` : "";
+    console.log(`Converted ${doc.memories.length} memories → ${output} (${toFormat}${extra})`);
   } else {
     process.stdout.write(result);
   }
 }
 
 function cmdValidate(): void {
-  const files = args.slice(1);
+  const files = getPositionalArgs();
   if (!files.length) { console.error("Error: at least one file required"); process.exit(1); }
+  const strict = hasFlag("--strict");
 
   let passed = 0;
   for (const filepath of files) {
@@ -83,12 +112,14 @@ function cmdValidate(): void {
       if (deepOk) {
         console.log(`PASS ${filepath}`);
         console.log(`     ${doc.memories.length} memories, graph=${hasGraph ? "yes" : "no"}, extensions=${hasExt ? "yes" : "no"}`);
+        passed++;
       } else {
-        console.log(`WARN ${filepath}: schema OK, ${deepWarnings.length} semantic warning(s)`);
+        const prefix = strict ? "FAIL" : "WARN";
+        console.log(`${prefix} ${filepath}: schema OK, ${deepWarnings.length} semantic warning(s)`);
         for (const w of deepWarnings.slice(0, 5)) console.log(`     ${w}`);
         if (deepWarnings.length > 5) console.log(`     ... and ${deepWarnings.length - 5} more`);
+        if (!strict) passed++;
       }
-      passed++;
     } catch (e: any) {
       console.log(`FAIL ${filepath}: ${e.message}`);
     }
@@ -98,7 +129,8 @@ function cmdValidate(): void {
 }
 
 function cmdInspect(): void {
-  const input = args[1];
+  const positional = getPositionalArgs();
+  const input = positional[0];
   if (!input) { console.error("Error: input file required"); process.exit(1); }
 
   const fromFormat = getFlag("--from", "-f");

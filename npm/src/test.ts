@@ -2,7 +2,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { load, dump, convert, listFormats } from "./index";
+import { load, dump, convert, listFormats, validate } from "./index";
 import {
   createMemory,
   createDocument,
@@ -872,10 +872,18 @@ console.log("\n--- listFormats() ---");
 
 {
   const fmts = listFormats();
-  assert(fmts.length === 6, "listFormats: returns 6 formats");
+  assert(fmts.length === 12, "listFormats: returns 12 formats");
   const ids = fmts.map(f => f.formatId);
-  assert(ids.includes("shodh"), "listFormats: includes shodh");
+  assert(ids.includes("mif"), "listFormats: includes mif");
   assert(ids.includes("mem0"), "listFormats: includes mem0");
+  assert(ids.includes("crewai"), "listFormats: includes crewai");
+  assert(ids.includes("langchain"), "listFormats: includes langchain");
+  assert(ids.includes("cognee"), "listFormats: includes cognee");
+  assert(ids.includes("zep"), "listFormats: includes zep");
+  assert(ids.includes("letta"), "listFormats: includes letta");
+  assert(ids.includes("supermemory"), "listFormats: includes supermemory");
+  assert(ids.includes("hindsight"), "listFormats: includes hindsight");
+  assert(ids.includes("pam"), "listFormats: includes pam");
   assert(ids.includes("generic"), "listFormats: includes generic");
   assert(ids.includes("markdown"), "listFormats: includes markdown");
   for (const f of fmts) {
@@ -1473,6 +1481,181 @@ assert(!langchain.detect('[{"content":"hello"}]'), "langchain: reject generic");
   const doc: MifDocument = { mif_version: "2.0", memories: [] };
   const output = langchain.fromMif(doc);
   assertDeepEqual(JSON.parse(output), [], "langchain: fromMif empty");
+}
+
+// -------------------------------------------------------------------
+// Zep / Graphiti Adapter
+// -------------------------------------------------------------------
+console.log("\n--- Zep Adapter ---");
+{
+  const zepData = JSON.stringify({
+    user_id: "user-42",
+    facts: [
+      {
+        uuid: "11111111-1111-4111-8111-111111111111",
+        fact: "User builds Rust systems",
+        created_at: "2026-01-10T10:00:00Z",
+        valid_at: "2026-01-01T00:00:00Z",
+        invalid_at: "2026-06-01T00:00:00Z",
+        rating: 0.9,
+      },
+    ],
+    nodes: [
+      { uuid: "e1", name: "Rust", labels: ["technology"] },
+      { uuid: "e2", name: "RocksDB", labels: ["technology"] },
+    ],
+    edges: [
+      {
+        uuid: "r1",
+        source_node_uuid: "e1",
+        target_node_uuid: "e2",
+        name: "pairs_with",
+        fact: "Used together",
+        invalid_at: "2026-05-01T00:00:00Z",
+      },
+    ],
+  });
+
+  const doc = load(zepData);
+  assert(doc.memories.length === 1, "zep: auto-detect and load 1 fact");
+  assert(doc.memories[0].content === "User builds Rust systems", "zep: fact content mapped");
+  assert(doc.memories[0].valid_from != null, "zep: valid_from preserved");
+  assert(doc.memories[0].valid_until != null, "zep: valid_until preserved");
+  assert(doc.memories[0].user_id === "user-42", "zep: user_id preserved");
+  assert(doc.knowledge_graph != null, "zep: knowledge_graph populated");
+  assert((doc.knowledge_graph?.entities?.length ?? 0) === 2, "zep: 2 graph entities");
+  assert((doc.knowledge_graph?.relationships?.length ?? 0) === 1, "zep: 1 graph relationship");
+  const [validOk] = validate(dump(doc, "mif"));
+  assert(validOk, "zep: exported MIF v2 validates against schema");
+  const zepOut = JSON.parse(dump(doc, "zep"));
+  assert(zepOut.facts.length === 1, "zep: fromMif outputs facts");
+  assert(zepOut.nodes.length === 2, "zep: fromMif outputs nodes");
+  assert(zepOut.edges.length === 1, "zep: fromMif outputs edges");
+}
+
+// -------------------------------------------------------------------
+// Letta Adapter
+// -------------------------------------------------------------------
+console.log("\n--- Letta Adapter ---");
+{
+  const lettaData = JSON.stringify({
+    agent_id: "agent-letta-1",
+    memory_blocks: [
+      { id: "11111111-1111-4111-8111-111111111111", label: "human", value: "Prefers concise replies", limit: 2000 },
+    ],
+    passages: [
+      { id: "22222222-2222-4222-8222-222222222222", text: "Uses RocksDB", created_at: "2026-02-10T09:00:00Z", tags: ["infra"] },
+    ],
+  });
+
+  const doc = load(lettaData);
+  assert(doc.memories.length === 2, "letta: auto-detect and load 2 memories");
+  assert(doc.memories[0].memory_type === "context", "letta: block mapped to context");
+  assert(doc.memories[0].metadata?.block_label === "human", "letta: block_label preserved");
+  assert(doc.memories[1].content === "Uses RocksDB", "letta: passage mapped");
+  const [validOk] = validate(dump(doc, "mif"));
+  assert(validOk, "letta: exported MIF v2 validates against schema");
+  const lettaOut = JSON.parse(dump(doc, "letta"));
+  assert(lettaOut.memory_blocks.length === 1, "letta: fromMif outputs memory_blocks");
+  assert(lettaOut.passages.length === 1, "letta: fromMif outputs passages");
+}
+
+// -------------------------------------------------------------------
+// Regression: CrewAI ISO date, detect hardening, multi-user mem0
+// -------------------------------------------------------------------
+console.log("\n--- Hardening Regressions ---");
+{
+  const crewIso = JSON.stringify([
+    { task_description: "ISO date test", metadata: "{}", datetime: "2026-01-15T10:30:00Z" },
+  ]);
+  const crewDoc = load(crewIso, "crewai");
+  assert(crewDoc.memories[0].created_at.startsWith("2026-01-15"), "crewai: ISO datetime not misparsed as unix ts");
+
+  const genericMentioningMemory = JSON.stringify([
+    { content: 'Increase "memory" limit to 4GB', timestamp: "2026-01-15T10:00:00Z" },
+  ]);
+  const genDoc = load(genericMentioningMemory);
+  assert(genDoc.memories[0].source?.source_type === "generic_json", "detect: generic mentioning \"memory\" not misdetected as mem0");
+
+  const multiUserMem0 = JSON.stringify([
+    { id: "1", memory: "Alice tea", user_id: "alice", created_at: "2026-01-01T00:00:00Z" },
+    { id: "2", memory: "Bob coffee", user_id: "bob", created_at: "2026-01-01T00:00:00Z" },
+  ]);
+  const m0Doc = load(multiUserMem0, "mem0");
+  const m0Rt = JSON.parse(dump(m0Doc, "mem0"));
+  assert(m0Rt[0].user_id === "alice" && m0Rt[1].user_id === "bob", "mem0: multi-user user_id preserved on round-trip");
+}
+
+// -------------------------------------------------------------------
+// Modern 2026 Adapters: Cognee (COGX), Supermemory, Hindsight, PAM
+// -------------------------------------------------------------------
+console.log("\n--- Modern 2026 Adapters ---");
+{
+  const cogx = JSON.stringify({
+    dataset_name: "main_dataset",
+    version: "1.0",
+    nodes: [
+      { id: "n1", labels: ["Entity", "Person"], properties: { name: "Alice" } },
+      { id: "n2", labels: ["Entity", "Company"], properties: { name: "Acme" } },
+      { id: "11111111-1111-4111-8111-111111111111", labels: ["Chunk"], properties: { content: "Alice works at Acme" } },
+    ],
+    edges: [
+      {
+        id: "e1",
+        source: "n1",
+        target: "n2",
+        type: "WORKS_FOR",
+        properties: {
+          semantic_kind: "fact",
+          valid_from: "2026-01-01T00:00:00Z",
+          confidence: { score: 0.95 },
+          evidence: [{ role: "derived", ref: "11111111-1111-4111-8111-111111111111" }],
+        },
+      },
+    ],
+  });
+  const cDoc = load(cogx);
+  assert(cDoc.memories.length === 1, "cognee: extracts chunk memory");
+  assert(cDoc.memories[0].namespace === "main_dataset", "cognee: dataset_name -> namespace");
+  assert((cDoc.knowledge_graph?.relationships?.[0].source_memory_ids?.length ?? 0) === 1, "cognee: evidence -> source_memory_ids");
+  assert(validate(dump(cDoc, "mif"))[0], "cognee: validates as MIF v2");
+  const cOut = JSON.parse(dump(cDoc, "cognee"));
+  assert(cOut.dataset_name === "main_dataset" && cOut.edges.length === 1, "cognee: round-trip preserves dataset and edges");
+
+  const sm = JSON.stringify({
+    namespace: "workspace-alpha",
+    documents: [{ id: "d1", content: "Roadmap notes", createdAt: "2026-03-01T10:00:00Z", expiresAt: "2026-12-31T23:59:59Z" }],
+  });
+  const smDoc = load(sm);
+  assert(smDoc.memories[0].namespace === "workspace-alpha", "supermemory: v5 namespace mapped");
+  assert(smDoc.memories[0].valid_until != null, "supermemory: expiresAt -> valid_until");
+  assert(validate(dump(smDoc, "mif"))[0], "supermemory: validates as MIF v2");
+  assert(JSON.parse(dump(smDoc, "supermemory")).namespace === "workspace-alpha", "supermemory: round-trip namespace");
+
+  const hs = JSON.stringify({
+    bank_id: "bank-1",
+    items: [{ id: "h1", content: "Alice works at Google", type: "world", timestamp: "2026-04-01T08:00:00Z", trust_level: "high" }],
+  });
+  const hsDoc = load(hs);
+  assert(hsDoc.memories[0].namespace === "bank-1", "hindsight: bank_id -> namespace");
+  assert(hsDoc.memories[0].source?.trust_level === "high", "hindsight: trust_level preserved");
+  assert(validate(dump(hsDoc, "mif"))[0], "hindsight: validates as MIF v2");
+  assert(JSON.parse(dump(hsDoc, "hindsight")).bank_id === "bank-1", "hindsight: round-trip bank_id");
+
+  const pam = JSON.stringify({
+    version: "1.0",
+    memory_id: "mem_9f8b2c1a4e7d",
+    timestamp: "2026-11-30T12:00:00Z",
+    type: "semantic_preference",
+    scope: "user_global",
+    content: { subject: "Prefers concise code", confidence: 0.95 },
+    provenance: { source_agent: "claude-code", trust_level: "high" },
+  });
+  const pamDoc = load(pam);
+  assert(pamDoc.memories[0].content === "Prefers concise code", "pam: content.subject mapped");
+  assert(pamDoc.memories[0].source?.trust_level === "high", "pam: trust_level mapped");
+  assert(validate(dump(pamDoc, "mif"))[0], "pam: validates as MIF v2");
+  assert(JSON.parse(dump(pamDoc, "pam")).records.length === 1, "pam: round-trip outputs records");
 }
 
 // ===================================================================

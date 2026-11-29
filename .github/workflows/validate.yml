@@ -20,11 +20,22 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Validate schema is valid JSON
-        run: python -c "import json; json.load(open('schema/mif-v2.schema.json'))"
+      - name: Validate schema is valid JSON & synced across packages
+        run: |
+          python -c "
+          import json
+          a = json.load(open('schema/mif-v2.schema.json'))
+          b = json.load(open('python/mif/schema/mif-v2.schema.json'))
+          c = json.load(open('npm/schema/mif-v2.schema.json'))
+          assert a == b == c, 'Schema copies are out of sync!'
+          print('Schema sync: PASS')
+          "
 
       - name: Validate examples against schema
         run: python validate.py examples/*.mif.json
+
+      - name: Run conformance suite
+        run: python conformance/run_conformance.py
 
       - name: Round-trip test
         run: python tests/round_trip.py examples/*.mif.json
@@ -43,7 +54,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install mif-tools
-        run: pip install -e "./python[validate]"
+        run: pip install -e "./python[validate,mcp]"
 
       - name: Test adapters (MIF v2 round-trip)
         run: |
@@ -147,6 +158,6 @@ jobs:
         working-directory: npm
         run: npm run build
 
-      - name: Run tests (379 assertions)
+      - name: Run tests
         working-directory: npm
         run: npm test

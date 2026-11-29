@@ -1,0 +1,43 @@
+{
+  "mif_version": "2.0",
+  "export_meta": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "created_at": "2026-03-01T12:00:00Z",
+    "user_id": "default-user"
+  },
+  "memories": [
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "content": "Alice lives in Berlin",
+      "memory_type": "learning",
+      "created_at": "2026-01-01T00:00:00Z",
+      "user_id": "alice",
+      "valid_from": "2025-06-01T00:00:00Z",
+      "valid_until": "2026-02-01T00:00:00Z"
+    },
+    {
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "content": "Bob prefers dark mode",
+      "memory_type": "observation",
+      "created_at": "2026-01-02T00:00:00Z",
+      "user_id": "bob"
+    }
+  ],
+  "knowledge_graph": {
+    "entities": [
+      { "id": "ent-alice", "name": "Alice", "types": ["person"] },
+      { "id": "ent-berlin", "name": "Berlin", "types": ["location"] }
+    ],
+    "relationships": [
+      {
+        "id": "rel-1",
+        "source_entity_id": "ent-alice",
+        "target_entity_id": "ent-berlin",
+        "relation_type": "lived_in",
+        "confidence": 0.95,
+        "created_at": "2026-01-01T00:00:00Z",
+        "invalidated_at": "2026-02-01T00:00:00Z"
+      }
+    ]
+  }
+}

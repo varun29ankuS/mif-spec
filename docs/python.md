@@ -35,9 +35,9 @@ doc = load(open("memories.json").read())
 doc = load(data, format="mem0")
 ```
 
-### `dump(doc, *, format="shodh") -> str`
+### `dump(doc, *, format="mif") -> str`
 
-Serialize a MifDocument to a string.
+Serialize a MifDocument to a string (`"shodh"` accepted as backward-compatible alias).
 
 ```python
 from mif import dump
@@ -46,7 +46,7 @@ json_str = dump(doc)                    # MIF v2 JSON
 md_str = dump(doc, format="markdown")   # YAML frontmatter markdown
 ```
 
-### `convert(data, *, from_format=None, to_format="shodh") -> str`
+### `convert(data, *, from_format=None, to_format="mif") -> str`
 
 Convert between formats in one call.
 
@@ -105,14 +105,14 @@ doc = MifDocument(memories=[memory])
 ## CLI
 
 ```bash
-# Convert between formats
-mif convert export.json --from mem0 --to shodh -o output.mif.json
+# Convert between formats (with optional content-hash deduplication)
+mif convert export.json --from mem0 --to mif --dedupe -o output.mif.json
 
 # Auto-detect source format
 mif convert memories.json --to markdown
 
-# Validate MIF documents
-mif validate file1.json file2.json
+# Validate MIF documents (--strict fails on semantic warnings)
+mif validate --strict file1.json file2.json
 
 # Inspect a memory file
 mif inspect memories.json

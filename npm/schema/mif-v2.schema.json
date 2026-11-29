@@ -17,7 +17,8 @@
         "name": { "type": "string" },
         "version": { "type": "string" }
       },
-      "required": ["name", "version"]
+      "required": ["name", "version"],
+      "additionalProperties": true
     },
     "export_meta": {
       "type": "object",
@@ -25,7 +26,7 @@
         "id": { "type": "string", "format": "uuid" },
         "created_at": { "type": "string", "format": "date-time" },
         "user_id": { "type": "string" },
-        "checksum": { "type": "string", "pattern": "^sha256:[a-f0-9]+$" },
+        "checksum": { "type": "string", "pattern": "^sha256:[a-fA-F0-9]+$" },
         "privacy": {
           "type": "object",
           "properties": {
@@ -34,9 +35,11 @@
               "type": "array",
               "items": { "type": "string" }
             }
-          }
+          },
+          "additionalProperties": true
         }
-      }
+      },
+      "additionalProperties": true
     },
     "memories": {
       "type": "array",
@@ -111,11 +114,39 @@
             { "type": "null" }
           ]
         },
+        "user_id": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Optional per-memory user identifier for multi-user exports"
+        },
+        "namespace": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Optional logical partition, bank, or dataset scope (e.g., Supermemory namespace, Hindsight bank_id, Cognee dataset_name)"
+        },
         "external_id": {
           "oneOf": [
             { "type": "string" },
             { "type": "null" }
           ]
+        },
+        "valid_from": {
+          "oneOf": [
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ],
+          "description": "Bi-temporal start of validity (ISO 8601)"
+        },
+        "valid_until": {
+          "oneOf": [
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ],
+          "description": "Bi-temporal end or invalidation timestamp (ISO 8601)"
         },
         "version": {
           "type": "integer",
@@ -152,15 +183,21 @@
         },
         "normalized": { "type": "boolean" }
       },
-      "required": ["model", "dimensions", "vector"]
+      "required": ["model", "dimensions", "vector"],
+      "additionalProperties": true
     },
     "source": {
       "type": "object",
       "properties": {
         "source_type": { "type": "string" },
         "session_id": { "type": "string" },
-        "agent_name": { "type": "string" }
-      }
+        "agent_name": { "type": "string" },
+        "trust_level": {
+          "type": "string",
+          "description": "Provenance trust rating (e.g., high, medium, low, or custom) for anti-poisoning defense"
+        }
+      },
+      "additionalProperties": true
     },
     "knowledge_graph": {
       "type": "object",
@@ -173,7 +210,8 @@
           "type": "array",
           "items": { "$ref": "#/$defs/graph_relationship" }
         }
-      }
+      },
+      "additionalProperties": true
     },
     "graph_entity": {
       "type": "object",
@@ -215,6 +253,11 @@
             { "type": "string", "format": "date-time" },
             { "type": "null" }
           ]
+        },
+        "source_memory_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Optional evidence/provenance references to source memories or chunks"
         }
       },
       "additionalProperties": true

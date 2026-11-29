@@ -1,8 +1,41 @@
 """MIF (Memory Interchange Format) — vendor-neutral memory portability for AI agents."""
 
-from mif.models import MifDocument, Memory, KnowledgeGraph, GraphEntity, GraphRelationship
-from mif.adapters import CrewAIAdapter, LangChainAdapter
-from mif.registry import AdapterRegistry, load, dump, convert, validate, validate_deep, deduplicate
+from mif.models import (
+    MifDocument,
+    Memory,
+    KnowledgeGraph,
+    GraphEntity,
+    GraphRelationship,
+    EntityReference,
+    Embedding,
+    Source,
+)
+from mif.adapters import (
+    MifAdapter,
+    MifJsonAdapter,
+    ShodhAdapter,
+    Mem0Adapter,
+    CrewAIAdapter,
+    LangChainAdapter,
+    CogneeAdapter,
+    ZepAdapter,
+    LettaAdapter,
+    SupermemoryAdapter,
+    HindsightAdapter,
+    PamAdapter,
+    GenericJsonAdapter,
+    MarkdownAdapter,
+)
+from mif.registry import (
+    AdapterRegistry,
+    load,
+    dump,
+    convert,
+    list_formats,
+    validate,
+    validate_deep,
+    deduplicate,
+)
 
 __version__ = "0.2.2"
 __all__ = [
@@ -11,12 +44,28 @@ __all__ = [
     "KnowledgeGraph",
     "GraphEntity",
     "GraphRelationship",
+    "EntityReference",
+    "Embedding",
+    "Source",
+    "MifAdapter",
+    "MifJsonAdapter",
+    "ShodhAdapter",
+    "Mem0Adapter",
     "CrewAIAdapter",
     "LangChainAdapter",
+    "CogneeAdapter",
+    "ZepAdapter",
+    "LettaAdapter",
+    "SupermemoryAdapter",
+    "HindsightAdapter",
+    "PamAdapter",
+    "GenericJsonAdapter",
+    "MarkdownAdapter",
     "AdapterRegistry",
     "load",
     "dump",
     "convert",
+    "list_formats",
     "validate",
     "validate_deep",
     "deduplicate",
