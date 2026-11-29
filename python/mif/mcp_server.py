@@ -18,10 +18,13 @@ _registry = AdapterRegistry()
 
 
 def create_server():
-    """Create and return a FastMCP server with MIF tools."""
-    from mcp.server.fastmcp import FastMCP
+    """Create and return an MCP server with MIF tools (supports mcp 2.x and 1.x)."""
+    try:
+        from mcp.server.mcpserver import MCPServer as _ServerClass
+    except ImportError:
+        from mcp.server.fastmcp import FastMCP as _ServerClass
 
-    mcp = FastMCP(
+    mcp = _ServerClass(
         "MIF Tools",
         instructions="Memory Interchange Format — convert, validate, deduplicate, and inspect AI agent memories",
     )
